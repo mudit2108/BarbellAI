@@ -1,22 +1,22 @@
 "use client";
 
+import clsx from "clsx";
+import { Card, EmptyState } from "@/components/ui/Card";
+import { IconButton } from "@/components/ui/Button";
+import { SectionLabel } from "@/components/ui/PageHeader";
+import { CloseIcon, MicIcon } from "@/components/ui/icons";
 import { deleteSetEntry } from "@/lib/firestore/setEntries";
-import type { Exercise, SetEntry } from "@/lib/types";
+import type { Exercise, RoutineExerciseSpec, SetEntry } from "@/lib/types";
+import { formatNumber, summariseVolume } from "@/lib/utils/format";
 
 interface ActiveSessionPanelProps {
   sets: SetEntry[];
   exercisesById: Map<string, Exercise>;
+  /** Routine targets: adds "2 / 4 · target 4 × 8" headers and an "Up next" list. */
+  targets?: RoutineExerciseSpec[];
 }
 
-export function ActiveSessionPanel({ sets, exercisesById }: ActiveSessionPanelProps) {
-  if (sets.length === 0) {
-    return (
-      <p className="rounded border border-dashed border-gray-300 px-4 py-6 text-center text-sm text-gray-500 dark:border-gray-700">
-        No sets logged yet. Add your first set below.
-      </p>
-    );
-  }
-
+export function ActiveSessionPanel({ sets, exercisesById, targets }: ActiveSessionPanelProps) {
   const grouped = new Map<string, SetEntry[]>();
   for (const set of sets) {
     const list = grouped.get(set.exerciseId) ?? [];
@@ -24,40 +24,90 @@ export function ActiveSessionPanel({ sets, exercisesById }: ActiveSessionPanelPr
     grouped.set(set.exerciseId, list);
   }
 
+  const targetById = new Map((targets ?? []).map((t) => [t.exerciseId, t]));
+  // Routine exercises first, in routine order, then anything else that was logged.
+  const loggedOrder = [
+    ...(targets ?? []).map((t) => t.exerciseId).filter((id) => grouped.has(id)),
+    ...Array.from(grouped.keys()).filter((id) => !targetById.has(id)),
+  ];
+  const upNext = (targets ?? []).filter((t) => !grouped.has(t.exerciseId));
+  const nameOf = (id: string) => exercisesById.get(id)?.name ?? "Unknown exercise";
+
   return (
-    <div className="flex flex-col gap-4">
-      {Array.from(grouped.entries()).map(([exerciseId, exerciseSets]) => (
-        <div key={exerciseId}>
-          <h3 className="text-sm font-semibold">
-            {exercisesById.get(exerciseId)?.name ?? "Unknown exercise"}
-          </h3>
-          <ul className="mt-1 flex flex-col gap-1">
-            {exerciseSets.map((set) => (
-              <li
-                key={set.id}
-                className="flex items-center justify-between rounded bg-gray-50 px-3 py-1.5 text-sm dark:bg-gray-900"
-              >
-                <span>
-                  Set {set.setNumber}: {set.reps} × {set.weight}
-                  {set.unit}
+    <div className="flex flex-col gap-3.5 lg:gap-4">
+      {sets.length === 0 && <EmptyState>No sets logged yet. Add your first set below.</EmptyState>}
+
+      {loggedOrder.map((exerciseId) => {
+        const exerciseSets = grouped.get(exerciseId) ?? [];
+        const target = targetById.get(exerciseId);
+        const done = target ? exerciseSets.length >= target.targetSets : false;
+        const { volume, unit } = summariseVolume(exerciseSets);
+
+        return (
+          <Card as="section" key={exerciseId} padding="none" className="flex flex-col gap-1.5 px-3.5 pt-3 pb-1 lg:px-5 lg:pt-4">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="truncate text-[15px] font-semibold lg:text-[17px]">{nameOf(exerciseId)}</h2>
+              {target ? (
+                <span className={clsx("shrink-0 text-xs font-semibold lg:text-[13px]", done ? "text-accent-bright" : "text-amber")}>
+                  {exerciseSets.length} / {target.targetSets} · target {target.targetSets} × {target.targetReps}
+                </span>
+              ) : (
+                <span className="shrink-0 text-xs text-muted lg:text-[13px]">
+                  {exerciseSets.length} {exerciseSets.length === 1 ? "set" : "sets"} · {formatNumber(volume)}
+                  {unit ? ` ${unit}` : ""}
+                </span>
+              )}
+            </div>
+            <ul className="flex flex-col">
+              {exerciseSets.map((set) => (
+                <li key={set.id} className="flex h-11 items-center gap-2.5 border-t border-line lg:h-12 lg:gap-4">
+                  <span className="w-[22px] text-[13px] text-muted lg:w-12">
+                    <span className="hidden lg:inline">Set </span>
+                    {set.setNumber}
+                  </span>
+                  <span className="flex-1 text-[15px] font-medium">
+                    {formatNumber(set.weight)} {set.unit} × {set.reps}
+                  </span>
                   {set.source === "voice" && (
-                    <span className="ml-2 text-xs text-blue-500" title={set.rawVoiceTranscript}>
-                      🎙
+                    <span
+                      className="flex items-center text-muted"
+                      role="img"
+                      aria-label="Logged by voice"
+                      title={set.rawVoiceTranscript}
+                    >
+                      <MicIcon size={16} />
                     </span>
                   )}
-                </span>
-                <button
-                  onClick={() => deleteSetEntry(set.id)}
-                  className="text-xs text-gray-400 hover:text-red-500"
-                  aria-label="Delete set"
-                >
-                  ✕
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+                  <IconButton
+                    label={`Delete set ${set.setNumber}`}
+                    onClick={() => deleteSetEntry(set.id)}
+                    className="hover:text-pink"
+                  >
+                    <CloseIcon size={16} />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        );
+      })}
+
+      {upNext.length > 0 && (
+        <section className="flex flex-col gap-1.5 lg:gap-3">
+          <SectionLabel className="lg:hidden">Up next</SectionLabel>
+          {upNext.map((spec) => (
+            <div
+              key={spec.exerciseId}
+              className="flex h-10 items-center justify-between gap-3 rounded-field border border-dashed border-line-strong px-3.5 lg:h-auto lg:rounded-card lg:border-solid lg:border-line lg:bg-surface lg:px-5 lg:py-3.5"
+            >
+              <span className="truncate text-sm text-fg-3 lg:text-[17px] lg:font-semibold">{nameOf(spec.exerciseId)}</span>
+              <span className="shrink-0 text-[13px] text-muted">
+                0 / {spec.targetSets} · {spec.targetSets} × {spec.targetReps}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

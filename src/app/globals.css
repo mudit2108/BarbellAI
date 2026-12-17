@@ -1,26 +1,70 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Design tokens (dark-only). Values come from the approved mockups.
+ * Use them as Tailwind utilities: bg-canvas, bg-surface, border-line,
+ * text-fg, text-muted, bg-accent, text-accent-bright, rounded-card, font-display…
+ * Chart colours that Recharts needs as raw values live in
+ * src/components/charts/chartTheme.ts and must stay in sync with these.
+ */
+@theme {
+  /* Surfaces */
+  --color-canvas: #0e1116; /* page background, input fill */
+  --color-canvas-sunken: #0b0d11; /* sidebar, sign-in hero panel */
+  --color-surface: #171b22; /* cards */
+  --color-surface-raised: #1f242d; /* active nav item, selected chip */
+  --color-scrim: rgb(5 7 10 / 0.72);
+
+  /* Lines */
+  --color-line: #262c36; /* card borders, dividers */
+  --color-line-strong: #333b47; /* control borders, secondary buttons */
+  --color-line-handle: #3a4250; /* sheet grab handle */
+
+  /* Text */
+  --color-fg: #f2f4f7;
+  --color-fg-2: #d5dae1;
+  --color-fg-3: #c4cad3;
+  --color-muted: #a3acb9;
+  --color-subtle: #8a93a0;
+
+  /* Accent (teal) */
+  --color-accent: #2dd4bf;
+  --color-accent-bright: #5eead4; /* accent text on dark */
+  --color-accent-hover: #99f6e4;
+  --color-accent-ink: #04201c; /* text on accent fill */
+  --color-accent-soft: #13302c;
+  --color-accent-line: #1f5a52;
+
+  /* Secondary hues */
+  --color-amber: #f5b841;
+  --color-pink: #ff7aa2;
+  --color-pink-soft: #3a1a26;
+  --color-violet: #c4b5fd;
+  --color-violet-soft: #2a2347;
+
+  /* Radii */
+  --radius-field: 12px;
+  --radius-tile: 14px;
+  --radius-card: 16px;
+  --radius-sheet: 24px;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-inter), sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+}
+
+a {
+  -webkit-tap-highlight-color: transparent;
 }

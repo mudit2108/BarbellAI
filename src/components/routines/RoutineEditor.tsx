@@ -2,6 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Field, Input, Select } from "@/components/ui/Input";
+import { SectionLabel } from "@/components/ui/PageHeader";
+import { CloseIcon, PlusIcon } from "@/components/ui/icons";
 import { createRoutine, deleteRoutine, updateRoutine } from "@/lib/firestore/routines";
 import type { Exercise, RoutineExerciseSpec, RoutineTemplate } from "@/lib/types";
 
@@ -54,84 +58,73 @@ export function RoutineEditor({ userId, exercises, routine }: RoutineEditorProps
   }
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col gap-4 p-4">
-      <div>
-        <label className="block text-xs font-medium text-gray-500">Routine name</label>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Push Day"
-          className="mt-1 w-full rounded border border-gray-300 px-3 py-2 text-sm dark:border-gray-700 dark:bg-black"
-        />
-      </div>
+    <div className="flex max-w-3xl flex-col gap-3.5 lg:gap-5">
+      <Field label="Routine name" htmlFor="routine-name" className="lg:max-w-[420px]">
+        <Input id="routine-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Push Day" />
+      </Field>
 
-      <div className="flex flex-col gap-3">
+      <SectionLabel>Exercises</SectionLabel>
+
+      <div className="flex flex-col gap-2">
         {rows.map((row, i) => (
-          <div key={i} className="flex items-end gap-2">
-            <div className="flex-1">
-              <label className="block text-xs font-medium text-gray-500">Exercise</label>
-              <select
+          <div
+            key={i}
+            className="flex items-end gap-1.5 rounded-tile border border-line bg-surface p-2.5 lg:gap-3 lg:p-3"
+          >
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-muted">
+              Exercise
+              <Select
                 value={row.exerciseId}
                 onChange={(e) => updateRow(i, { exerciseId: e.target.value })}
-                className="mt-1 w-full rounded border border-gray-300 px-2 py-2 text-sm dark:border-gray-700 dark:bg-black"
+                className="px-2 text-sm lg:px-3"
               >
                 {exercises.map((ex) => (
                   <option key={ex.id} value={ex.id}>
                     {ex.name}
                   </option>
                 ))}
-              </select>
-            </div>
-            <div className="w-16">
-              <label className="block text-xs font-medium text-gray-500">Sets</label>
-              <input
+              </Select>
+            </label>
+            <label className="flex w-[52px] flex-col gap-1 text-[11px] text-muted lg:w-24">
+              Sets
+              <Input
                 type="number"
+                inputMode="numeric"
                 value={row.targetSets}
                 onChange={(e) => updateRow(i, { targetSets: Number(e.target.value) })}
-                className="mt-1 w-full rounded border border-gray-300 px-2 py-2 text-sm dark:border-gray-700 dark:bg-black"
+                className="px-1 text-center"
               />
-            </div>
-            <div className="w-16">
-              <label className="block text-xs font-medium text-gray-500">Reps</label>
-              <input
+            </label>
+            <label className="flex w-[52px] flex-col gap-1 text-[11px] text-muted lg:w-24">
+              Reps
+              <Input
                 type="number"
+                inputMode="numeric"
                 value={row.targetReps}
                 onChange={(e) => updateRow(i, { targetReps: Number(e.target.value) })}
-                className="mt-1 w-full rounded border border-gray-300 px-2 py-2 text-sm dark:border-gray-700 dark:bg-black"
+                className="px-1 text-center"
               />
-            </div>
-            <button
-              onClick={() => removeRow(i)}
-              className="pb-2 text-sm text-gray-400 hover:text-red-500"
-              aria-label="Remove exercise"
-            >
-              ✕
-            </button>
+            </label>
+            <IconButton label="Remove exercise" onClick={() => removeRow(i)} className="h-11 hover:text-pink">
+              <CloseIcon size={18} />
+            </IconButton>
           </div>
         ))}
-        <button
-          onClick={addRow}
-          className="self-start rounded-full border border-gray-300 px-3 py-1.5 text-xs font-medium dark:border-gray-700"
-        >
-          + Add exercise
-        </button>
       </div>
 
-      <div className="flex gap-2 pt-2">
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="flex-1 rounded-full bg-black px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
-        >
-          {saving ? "Saving…" : "Save Routine"}
-        </button>
+      <Button variant="dashed" onClick={addRow} className="h-12 rounded-tile lg:h-10 lg:self-start lg:rounded-[10px] lg:text-sm">
+        <PlusIcon size={18} />
+        Add exercise
+      </Button>
+
+      <div className="flex flex-col gap-2.5 pt-1 lg:flex-row">
+        <Button size="lg" onClick={handleSave} disabled={saving} className="lg:px-8">
+          {saving ? "Saving…" : "Save routine"}
+        </Button>
         {routine && (
-          <button
-            onClick={handleDelete}
-            className="rounded-full border border-gray-300 px-4 py-2 text-sm font-medium text-red-500 dark:border-gray-700"
-          >
-            Delete
-          </button>
+          <Button variant="danger" size="lg" onClick={handleDelete} className="h-12 lg:h-[52px]">
+            Delete routine
+          </Button>
         )}
       </div>
     </div>

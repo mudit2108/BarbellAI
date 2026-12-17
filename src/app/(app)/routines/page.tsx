@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { buttonClasses } from "@/components/ui/Button";
+import { Card, EmptyState } from "@/components/ui/Card";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { PlusIcon } from "@/components/ui/icons";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getRoutinesForUser } from "@/lib/firestore/routines";
@@ -27,39 +31,46 @@ export default function RoutinesPage() {
   }, [user]);
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col gap-4 p-4">
-      <header className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Routines</h1>
-        <Link
-          href="/routines/new"
-          className="rounded-full bg-black px-4 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-black"
-        >
-          + New
-        </Link>
-      </header>
+    <div className="flex flex-col gap-3.5 lg:gap-6">
+      <PageHeader
+        title="Routines"
+        actions={
+          <Link href="/routines/new" className={buttonClasses({ pill: true, className: "h-10 px-3.5 text-sm" })}>
+            <PlusIcon size={18} />
+            New routine
+          </Link>
+        }
+      />
 
-      {loading && <p className="text-sm text-gray-500">Loading…</p>}
+      {loading && <p className="text-sm text-muted">Loading…</p>}
 
       {!loading && routines.length === 0 && (
-        <p className="rounded border border-dashed border-gray-300 px-4 py-6 text-center text-sm text-gray-500 dark:border-gray-700">
-          No routines yet. Create one to start sessions pre-filled with your usual exercises.
-        </p>
+        <EmptyState>No routines yet. Create one to start sessions pre-filled with your usual exercises.</EmptyState>
       )}
 
-      <ul className="flex flex-col gap-2">
+      <ul className="grid gap-3.5 lg:grid-cols-2 lg:gap-4 xl:grid-cols-3">
         {routines.map((routine) => (
           <li key={routine.id}>
-            <Link
-              href={`/routines/${routine.id}`}
-              className="block rounded border border-gray-200 px-4 py-3 dark:border-gray-800"
-            >
-              <p className="font-medium">{routine.name}</p>
-              <p className="mt-1 text-xs text-gray-500">
-                {routine.exercises
-                  .map((spec) => exercisesById.get(spec.exerciseId)?.name ?? "?")
-                  .join(", ")}
-              </p>
-            </Link>
+            <Card as="article" padding="none" className="flex h-full flex-col gap-2.5 px-4 py-3.5">
+              <h2 className="truncate text-[17px] font-semibold">{routine.name}</h2>
+              <ul className="flex flex-1 flex-col gap-1 text-sm">
+                {routine.exercises.map((spec, i) => (
+                  <li key={`${spec.exerciseId}-${i}`} className="flex justify-between gap-3">
+                    <span className="truncate text-fg-2">{exercisesById.get(spec.exerciseId)?.name ?? "?"}</span>
+                    <span className="shrink-0 text-muted">
+                      {spec.targetSets} × {spec.targetReps}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                href={`/routines/${routine.id}`}
+                className={buttonClasses({ variant: "secondary", block: true, className: "h-10 text-sm" })}
+                aria-label={`Edit ${routine.name}`}
+              >
+                Edit
+              </Link>
+            </Card>
           </li>
         ))}
       </ul>
