@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BarbellAI poster</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { width: 1280px; height: 640px; overflow: hidden; background: #0E1116; color: #F2F4F7;
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
+  .cond { font-family: "Avenir Next Condensed", "Helvetica Neue", Arial, sans-serif; }
+  .poster { position: relative; width: 1280px; height: 640px; padding: 64px 72px;
+    background: #0E1116; }
+  .grid { position: absolute; inset: 0;
+    background-image:
+      repeating-linear-gradient(0deg, transparent 0 39px, rgba(255,255,255,0.035) 39px 40px),
+      repeating-linear-gradient(90deg, transparent 0 39px, rgba(255,255,255,0.035) 39px 40px); }
+  .left { position: absolute; left: 72px; top: 72px; width: 700px; display: flex; flex-direction: column; gap: 22px; }
+  .badge { align-self: flex-start; font-size: 15px; font-weight: 600; letter-spacing: 1.6px; color: #5EEAD4;
+    border: 1px solid #1F5A52; background: #13302C; padding: 7px 14px; border-radius: 999px; }
+  h1 { margin: 0; font-size: 128px; line-height: 0.9; font-weight: 800; letter-spacing: -1px; }
+  h1 span { color: #2DD4BF; }
+  .tag { font-size: 34px; line-height: 1.2; font-weight: 600; color: #F2F4F7; margin: 0; }
+  .sub { font-size: 20px; line-height: 1.45; color: #A3ACB9; margin: 0; max-width: 560px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+  .chip { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; color: #D5DAE1;
+    background: #171B22; border: 1px solid #262C36; padding: 9px 14px; border-radius: 12px; }
+  .chip i { width: 8px; height: 8px; border-radius: 4px; display: block; }
+  .stack { position: absolute; left: 72px; bottom: 44px; font-size: 14px; letter-spacing: 1.2px; color: #8A93A0; }
+
+  .phone { position: absolute; right: 88px; top: 40px; width: 340px; height: 560px; border-radius: 40px;
+    background: #0B0D11; border: 2px solid #2A303A; padding: 12px; box-shadow: 0 30px 80px rgba(0,0,0,0.55); }
+  .screen { width: 100%; height: 100%; border-radius: 30px; overflow: hidden; background: #0E1116; display: flex; flex-direction: column; }
+  .video { position: relative; height: 296px; overflow: hidden; background: #1A1F27; }
+  .hud { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; align-items: center; justify-content: space-between; }
+  .pill { display: flex; align-items: center; gap: 6px; background: #0E1116; border-radius: 999px; padding: 6px 12px; }
+  .pill b { font-size: 17px; letter-spacing: 0.6px; }
+  .pill em { font-style: normal; font-size: 11px; font-weight: 600; color: #C4B5FD; background: #2A2347; padding: 2px 7px; border-radius: 999px; }
+  .score { background: #0E1116; border-radius: 14px; padding: 0 12px; display: flex; align-items: baseline; gap: 2px; }
+  .score b { font-size: 34px; line-height: 42px; }
+  .score small { font-size: 11px; color: #A3ACB9; }
+  .panel { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .reps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .rep { height: 50px; border-radius: 12px; border: 1.5px solid #262C36; background: #171B22; display: flex;
+    align-items: center; justify-content: space-between; padding: 0 10px; font-size: 13px; color: #C4CAD3; }
+  .rep b { font-size: 26px; color: #F2F4F7; }
+  .rep.on { border-color: #2DD4BF; background: #13302C; }
+  .chart { background: #171B22; border: 1px solid #262C36; border-radius: 14px; padding: 10px 12px; }
+  .chart .h { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; color: #A3ACB9; margin-bottom: 4px; }
+  .chart .h span { color: #04201C; background: #2DD4BF; padding: 1px 7px; border-radius: 5px; letter-spacing: 0; }
+  .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .num { background: #171B22; border: 1px solid #262C36; border-radius: 12px; padding: 7px 10px; }
+  .num .l { display: flex; justify-content: space-between; font-size: 11px; color: #A3ACB9; }
+  .num b { font-size: 24px; line-height: 28px; }
+  .num b small { font-size: 13px; color: #A3ACB9; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="grid"></div>
+
+  <div class="left">
+    <div class="badge">OPEN SOURCE · RUNS ON YOUR PHONE</div>
+    <h1 class="cond">BARBELL<span>AI</span></h1>
+    <p class="tag">The gym tracker that grades every rep.</p>
+    <p class="sub">Log sets by voice, watch your lifts and bodyweight trend, then film a set and get each rep scored: joint angles, bar path and bar speed.</p>
+    <div class="chips">
+      <div class="chip"><i style="background:#2DD4BF"></i>Voice set logging</div>
+      <div class="chip"><i style="background:#F5B841"></i>Rep-by-rep form scores</div>
+      <div class="chip"><i style="background:#C4B5FD"></i>Video never leaves your device</div>
+    </div>
+  </div>
+  <div class="stack">NEXT.JS · FIREBASE · MEDIAPIPE · MIT LICENSE</div>
+
+  <div class="phone">
+    <div class="screen">
+      <div class="video">
+        <svg width="312" height="296" viewBox="0 -40 312 350" preserveAspectRatio="xMidYMid meet" aria-hidden="true" style="display:block;background:#1A1F27">
+          <rect x="-40" y="-40" width="400" height="400" fill="#1A1F27"></rect>
+          <rect x="0" y="306" width="312" height="24" fill="#14181E"></rect>
+          <rect x="18" y="120" width="64" height="86" rx="4" fill="#222832"></rect>
+          <rect x="236" y="106" width="60" height="54" rx="4" fill="#222832"></rect>
+          <line x1="156" y1="80" x2="156" y2="304" stroke="#F2F4F7" stroke-opacity="0.3" stroke-dasharray="3 5"></line>
+          <g fill="#FB923C">
+            <circle cx="153" cy="150" r="3" opacity="0.25"></circle>
+            <circle cx="153" cy="134" r="3" opacity="0.35"></circle>
+            <circle cx="154" cy="118" r="3.5" opacity="0.5"></circle>
+            <circle cx="155" cy="104" r="3.5" opacity="0.65"></circle>
+            <circle cx="156" cy="91" r="4" opacity="0.85"></circle>
+          </g>
+          <line x1="100" y1="80" x2="212" y2="80" stroke="#D5DAE1" stroke-width="4" stroke-linecap="round"></line>
+          <rect x="92" y="64" width="9" height="32" rx="2" fill="#F5B841"></rect>
+          <rect x="211" y="64" width="9" height="32" rx="2" fill="#F5B841"></rect>
+          <g stroke-width="3" stroke-linecap="round" fill="none">
+            <line x1="154" y1="146" x2="152" y2="206" stroke="#2DD4BF"></line>
+            <line x1="152" y1="206" x2="156" y2="256" stroke="#2DD4BF"></line>
+            <line x1="156" y1="256" x2="152" y2="302" stroke="#2DD4BF"></line>
+            <line x1="152" y1="302" x2="134" y2="304" stroke="#2DD4BF"></line>
+            <line x1="154" y1="146" x2="158" y2="114" stroke="#F5B841"></line>
+            <line x1="158" y1="114" x2="156" y2="84" stroke="#F5B841"></line>
+          </g>
+          <circle cx="144" cy="130" r="10" fill="none" stroke="#2DD4BF" stroke-width="3"></circle>
+          <g fill="#F2F4F7">
+            <circle cx="154" cy="146" r="4.5"></circle>
+            <circle cx="158" cy="114" r="5.5" fill="#F5B841"></circle>
+            <circle cx="156" cy="84" r="4.5"></circle>
+            <circle cx="152" cy="206" r="4.5"></circle>
+            <circle cx="156" cy="256" r="4.5"></circle>
+            <circle cx="152" cy="302" r="4.5"></circle>
+          </g>
+          <line x1="164" y1="114" x2="194" y2="114" stroke="#F5B841" stroke-width="1.5"></line>
+          <rect x="194" y="102" width="98" height="24" rx="12" fill="#0E1116" stroke="#F5B841"></rect>
+          <text x="243" y="118" text-anchor="middle" font-family="-apple-system, Helvetica, Arial" font-size="12" font-weight="600" fill="#F5B841">Elbow 166°</text>
+          <line x1="162" y1="256" x2="194" y2="256" stroke="#2DD4BF" stroke-width="1.5"></line>
+          <rect x="194" y="244" width="90" height="24" rx="12" fill="#0E1116" stroke="#2DD4BF"></rect>
+          <text x="239" y="260" text-anchor="middle" font-family="-apple-system, Helvetica, Arial" font-size="12" font-weight="600" fill="#5EEAD4">Knee 176°</text>
+          <rect x="30" y="166" width="82" height="24" rx="12" fill="#0E1116" stroke="#3A4250"></rect>
+          <text x="71" y="182" text-anchor="middle" font-family="-apple-system, Helvetica, Arial" font-size="12" font-weight="600" fill="#D5DAE1">Torso 4°</text>
+          <line x1="112" y1="178" x2="148" y2="178" stroke="#3A4250" stroke-width="1.5"></line>
+        </svg>
+        <div class="hud">
+          <div class="pill"><b class="cond">PUSH PRESS</b><em>variant</em></div>
+          <div class="score"><b class="cond">88</b><small>/100</small></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="reps">
+          <div class="rep on">Rep 1 <b class="cond">88</b></div>
+          <div class="rep">Rep 2 <b class="cond">86</b></div>
+          <div class="rep">Rep 3 <b class="cond">86</b></div>
+        </div>
+        <div class="chart">
+          <div class="h">BAR HEIGHT <span>Lockout</span></div>
+          <svg width="100%" height="40" viewBox="0 0 324 46" preserveAspectRatio="none" aria-hidden="true">
+            <rect x="18" y="0" width="86" height="46" rx="6" fill="#2DD4BF" fill-opacity="0.1"></rect>
+            <g fill="none" stroke="#5EEAD4" stroke-width="2.2" stroke-linejoin="round">
+              <path d="M0 40 L20 40 C25 46 32 46 38 42 C46 30 52 8 60 6 L78 6 C88 8 94 30 102 40 L118 40 C123 46 130 46 136 42 C144 30 150 10 158 8 L176 8 C186 10 190 30 198 40 L214 40 C219 46 226 46 232 42 C240 30 246 12 254 10 L272 10 C282 12 286 30 294 40 L324 40"></path>
+            </g>
+            <line x1="69" y1="0" x2="69" y2="46" stroke="#F2F4F7" stroke-width="1.5"></line>
+          </svg>
+        </div>
+        <div class="nums">
+          <div class="num"><div class="l">Peak speed <span style="color:#C4CAD3">best</span></div><b class="cond">1.12 <small>m/s</small></b></div>
+          <div class="num"><div class="l">Lowering <span style="color:#FF7AA2">too fast</span></div><b class="cond">1.0 <small>s</small></b></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

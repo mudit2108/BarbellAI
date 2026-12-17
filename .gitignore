@@ -1,0 +1,71 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.local.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# recordings — never commit footage or audio
+# video (form-check clips, screen recordings)
+*.[mM][oO][vV]
+*.[mM][pP]4
+*.[mM]4[vV]
+*.[wW][eE][bB][mM]
+*.[aA][vV][iI]
+*.[mM][kK][vV]
+*.3[gG][pP]
+*.[hH][eE][vV][cC]
+*.[mM]3[uU]8
+*.[gG][iI][fF]
+
+# audio (e.g. voice-logging tests)
+*.[mM]4[aA]
+*.[wW][aA][vV]
+*.[mM][pP]3
+*.[aA][aA][cC]
+*.[oO][gG][gG]
+*.[oO][pP][uU][sS]
+*.[cC][aA][fF]
+*.[aA][iI][fF][fF]
+
+# screen captures saved with macOS default names, and recording folders
+Screen[ _]Recording*
+Screen[ _]Shot*
+Screenshot*
+recordings/

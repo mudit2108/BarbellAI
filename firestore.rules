@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(field) {
+      return request.auth != null && request.auth.uid == resource.data[field];
+    }
+    function isOwnerOnCreate(field) {
+      return request.auth != null && request.auth.uid == request.resource.data[field];
+    }
+
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /exercises/{id} {
+      allow read: if resource.data.isGlobal == true || isOwner("userId");
+      allow create: if isOwnerOnCreate("userId");
+      allow update, delete: if isOwner("userId");
+    }
+
+    match /workoutSessions/{id} {
+      allow read, update, delete: if isOwner("ownerId");
+      allow create: if isOwnerOnCreate("ownerId");
+    }
+
+    match /setEntries/{id} {
+      allow read, update, delete: if isOwner("ownerId");
+      allow create: if isOwnerOnCreate("ownerId");
+    }
+
+    match /bodyMetrics/{id} {
+      allow read, update, delete: if isOwner("userId");
+      allow create: if isOwnerOnCreate("userId");
+    }
+
+    match /routines/{id} {
+      allow read, update, delete: if isOwner("userId");
+      allow create: if isOwnerOnCreate("userId");
+    }
+  }
+}

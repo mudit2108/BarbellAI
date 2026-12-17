@@ -1,0 +1,146 @@
+# Plan: video form check
+
+Status: planned, not started. Last updated 2026-12-09.
+
+## Goal
+
+The user uploads (or records) a short clip of one set. The app finds the body in every frame, splits the set into reps, measures the lift, and scores each rep. It shows the result as an overlay on the video and saves the numbers, linked to a logged set or on their own, so form and bar speed can be tracked over time.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Where the processing runs | In the browser with `@mediapipe/tasks-vision`. The video never leaves the device, and there's no server. |
+| First lift | Overhead Press, side view, recognising push press as a variant (leg drive allowed, not counted as an error) |
+| Where checks live | Both: from a logged set ("Check form") and as standalone checks |
+| Main device | Phone. The default model is Pose Landmarker **Full**, with Heavy as an option on desktop. |
+| Converting pixels to cm | Height in Settings, with segment lengths estimated from it and optionally replaced by measured values (see below) |
+
+### Body measurements for cm and m/s
+
+The pose model gives positions in pixels. To report bar travel in cm and speed in m/s, the app needs real lengths to compare against.
+
+**Input (Settings → Body measurements):**
+- **Height:** required for cm and m/s output.
+- **Segment lengths:** optional. Upper arm, forearm, thigh, shin, and shoulder-to-hip (torso). Each one starts as an estimate from height using standard body-proportion ratios (e.g. upper arm ≈ 0.186 × height, forearm ≈ 0.146 ×, thigh ≈ 0.245 ×, shin ≈ 0.246 ×). The user can overwrite any of them with a measured value. Each field shows whether it's "estimated" or "measured".
+- **Where it's saved:** in the existing `users/{uid}` document (already owner-only in `firestore.rules`), so it's the same on every device.
+
+**How the analysis uses it:**
+- In each frame, compare each visible segment's length in pixels with its length in cm. Take the median across segments and frames as the pixels-per-cm value. Using several segments works even when the feet or head are cut off (full height needs the whole body in frame), and one bad point can't throw the scale off.
+- **Camera-angle check:** from a true side view, the segments keep their proportions to each other. If one segment looks much shorter than expected (e.g. the thigh is pointing toward the camera), the side view is off. Warn the user and give less weight to distances from those frames.
+- **Limits:** proportion ratios are averages and can be a few % off for any one person. The pose points also don't sit exactly on the bony landmarks someone would measure with a tape, so measured values improve accuracy only a little. Height alone is good enough to start with.
+- **Without height:** angles and timing still work; distances and speed show as relative values.
+
+## First version scope
+
+**In:** pick or record a clip → analyse it → overlay player with a side panel → a check table for each rep → save to Firestore → a "Check form" action on logged sets, plus a standalone `/form-check` page.
+
+**Out for now:** live camera analysis, exporting a rendered overlay video, a PDF report, the "ghost" comparison figure, the low-back check from the body outline, and front-view lifts.
+
+## Code layout
+
+```
+src/lib/formcheck/
+  pose.ts            main-thread wrapper that talks to the pose worker
+  frameTimes.ts      read each frame's exact time from the MP4/MOV file
+  subject.ts         pick the lifter when other people are in frame
+  barTracker.ts      follow a point the user taps on the plate
+  smoothing.ts       fill missed frames, smooth jitter in the points
+  geometry.ts        joint angles, which side faces the camera, pixels → cm
+  reps.ts            split the bar-height signal into reps and phases (dip/press/lockout/lower)
+  scoring.ts         check results → score per rep
+  lifts/
+    types.ts         the shape every lift's rule set follows
+    overheadPress.ts
+src/components/formcheck/
+  ClipPicker.tsx       pick or record a file, filming tips, check length and size
+  AnalysisProgress.tsx
+  OverlayPlayer.tsx    video + canvas drawn in sync (skeleton, bar path, angle markers)
+  FormPanel.tsx        score, rep boxes, phase, live numbers, bar-height chart (Recharts)
+  RepReport.tsx        check-by-rep table: ok / borderline / error / variant
+src/app/(app)/form-check/page.tsx
+src/app/(app)/form-check/[checkId]/page.tsx
+src/lib/firestore/formChecks.ts
+src/workers/pose.worker.ts   runs the pose model off the main thread
+scripts/prepare-mediapipe.mjs  copies model + WASM files into public/mediapipe/
+```
+
+## Phases
+
+### Phase 0: setup (about ½ day)
+- Read the Next 16 guides in `node_modules/next/dist/docs/` (required by `AGENTS.md`) for client-only pages and serving files from `public/`.
+- Add `@mediapipe/tasks-vision`. Serve the model and its WASM files from the app itself, not from Google's CDN: `scripts/prepare-mediapipe.mjs` copies the WASM files out of `node_modules` into `public/mediapipe/` and runs before `dev` and `build`. Load them only on form-check pages.
+- Check how Next 16 bundles a Web Worker (`new Worker(new URL(...), { type: "module" })`) before writing Phase 1.
+- Add Vitest for the pure logic in `src/lib/formcheck`.
+- Record 3–4 test clips on a phone, side view: strict press, push press, one with a short lockout, and one with the camera slightly angled. Clips stay outside git (video files are in `.gitignore`).
+
+### Phase 1: pose tracking (1–2 days)
+- Run the pose model in a Web Worker (`src/workers/pose.worker.ts`) so the page stays responsive during analysis, which matters most on a phone. The main thread sends frames as `ImageBitmap`s and gets back each frame's time and its 33 points.
+- **Exact frame times:** phones don't record at a perfectly steady frame rate. Read the real time of each frame from the MP4/MOV timing tables (`stts`, plus `ctts` for reordered frames) and use those for every speed and duration. If the file can't be read, fall back to the times the video element reports.
+- **Pick the lifter:** gyms have other people in frame. Detect up to 3 people, lock onto the one closest to the centre (or to a person the user taps), and keep following that person from frame to frame. Drop frames where two people are too close to tell apart rather than switching to the wrong one.
+- Use the Full model by default (phone), with Heavy as an option.
+- Skip and fill frames where tracking is weak, and smooth the points so they don't jitter.
+- Save each test clip's result as a JSON file, so later phases can be tested without the video.
+- **Done when:** the skeleton drawn over each test clip stays on the body for the whole clip.
+
+### Phase 2: measurements and reps (2–3 days)
+- Measure elbow, knee and torso angles, forearm from vertical, and bar position relative to shoulder and midfoot.
+- **Bar tracking:** the user taps a clear point on the plate (e.g. the centre of the sleeve) in the first frame, and `barTracker.ts` follows it through the clip by matching a small image patch around it. If no point is tapped, or the tracker loses the plate, fall back to the wrist, which is close enough for a press. A tapped plate edge also gives a second scale check (standard plates are 45 cm across).
+- Add Settings → Body measurements: height, plus segment lengths estimated from height, each of which can be replaced with a measured value. Save in `users/{uid}`.
+- Get pixels per cm from the median of segment lengths (pixels vs cm) across frames. Flag frames where segment proportions show the camera isn't side-on. If height isn't set, show relative units.
+- Calculate speed from the real frame times.
+- Detect reps from bar height with some tolerance, so small wobbles don't count as reps. Split each rep into dip → press → lockout → lower.
+- **Done when:** rep counts are right on all test clips, and angles are within about 5° of a manual check.
+
+### Phase 3: rules and scoring (1 day)
+- Overhead press checks:
+  - dip depth: knee below about 150° means push press (variant, not scored)
+  - torso shift in the dip
+  - elbow angle at lockout
+  - arm vertical at the top
+  - bar over midfoot at the top
+  - torso lean back at the top
+  - forearm vertical in the rack
+  - lowering time
+  - peak speed and speed drop across the set (shown, not scored)
+- Each check gives ok, borderline, error or variant, and a weighted total gives a score out of 100.
+- All thresholds and weights go in one config object, so they're easy to adjust.
+- **Done when:** the short-lockout clip loses points for lockout and the strict clip doesn't.
+
+### Phase 4: overlay UI (2 days, phone layout first)
+- `OverlayPlayer` redraws on every new video frame (`requestVideoFrameCallback`): skeleton, colour-coded angle markers and the fading bar path.
+- `FormPanel`: score, rep boxes, current phase, live speed, and a bar-height chart with a cursor that follows the video. On a phone it sits under the video; on wide screens it sits to the side.
+- `RepReport`: the table of checks for each rep plus "next session: 3 things".
+- Filming tips before upload: side on, whole body in frame, camera at hip height, phone propped up and still.
+- If the camera angle or tracking quality is too poor to measure, say so instead of showing made-up numbers.
+
+### Phase 5: saving and connecting it to the app (1 day)
+- New collection `formChecks`: `ownerId`, `exerciseId`, optional `sessionId` and `setEntryId`, lift, camera view, variant, timing info, and per-rep `{ score, metrics, checks }`. Only numbers are stored, never the video.
+- `firestore.rules`: add a `formChecks` block with the same owner-only rule as the other collections.
+- A "Check form" action on a set in the log and history pages, and a standalone `/form-check` page (no new nav tab).
+- Add score and peak-speed trends for each exercise to the Progress page.
+
+**Total:** about 9–11 focused days.
+
+## Later
+- Squat (side view) and deadlift (front view)
+- Low-back check from the body outline
+- Live camera mode
+- Exporting the overlay as a video
+
+## Risks
+- **Numbers look more precise than they are.** Phone video and jittery points can't support millimetre or sub-degree readings. Round to whole degrees and whole cm, and leave a borderline band around each threshold.
+- **Camera angle errors.** Check that the shoulders and hips line up as expected for a side view, and warn the user if they don't.
+- **Speed on phones.** The Full model, a lower working resolution, and an analysis step with a progress bar (not live) keep a 15 s clip to a reasonable wait.
+- **Download size.** Load the model only on form-check pages and let the browser cache it.
+
+## Reference: KineticAI
+
+[omkute101/KineticAI](https://github.com/omkute101/KineticAI) is a similar Next 16 + MediaPipe app (rep counting, overlays, a push-press profile). It has **no licence**, so it is used **only for ideas**. None of its code is copied here. Ideas taken from it:
+- pose detection in a Web Worker
+- exact frame times from the MP4/MOV timing tables
+- picking the lifter when several people are in frame
+- bar tracking from a point tapped on the plate
+- serving the model and WASM files from the app
+
+Its scoring (range of motion and timing per rep) is simpler than the form checks planned here.
