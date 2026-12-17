@@ -1,6 +1,16 @@
 # Plan: video form check
 
-Status: planned, not started. Last updated 2026-12-09.
+Status: Phase 0 done (except test clips), Phase 1 next. Last updated 2026-12-17.
+
+### Progress log
+- **2026-12-17, Phase 0:**
+  - `@mediapipe/tasks-vision` 1.4.0 is installed.
+  - `scripts/prepare-mediapipe.mjs` copies the WASM files into `public/mediapipe/` and downloads the Full and Heavy pose models before `dev` and `build`. Neither goes into git.
+  - The pose worker (`src/workers/pose.worker.ts`) and its client (`src/lib/formcheck/poseClient.ts`) are in place. Turbopack bundles the worker with no extra config.
+  - Vitest is set up and CI runs it. `src/lib/formcheck/geometry.ts` (joint angles) has tests.
+  - Checked in headless Chrome on the production build: the model loads on GPU and CPU, and Heavy found the person in a test frame with 33 points.
+  - Full found nobody in that same frame, but it was a blurry screen capture with overlay lines drawn on the body. Check Full against real phone clips in Phase 1 before keeping it as the phone default.
+  - **Still needed:** the 3–4 test clips.
 
 ## Goal
 

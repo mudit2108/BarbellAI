@@ -69,3 +69,6 @@ Screen[ _]Recording*
 Screen[ _]Shot*
 Screenshot*
 recordings/
+
+# MediaPipe runtime + pose models, fetched by scripts/prepare-mediapipe.mjs
+/public/mediapipe/

@@ -33,7 +33,7 @@ export default function SignInPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 px-6 text-center">
       <div>
-        <h1 className="text-2xl font-semibold">Gym Tracker</h1>
+        <h1 className="text-2xl font-semibold">BarbellAI</h1>
         <p className="mt-2 text-sm text-gray-500">
           Log sets, track progress, and speak your workouts instead of typing them.
         </p>

@@ -1,17 +1,22 @@
 {
-  "name": "gym-tracker",
+  "name": "barbellai",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "scripts": {
+    "predev": "node scripts/prepare-mediapipe.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-mediapipe.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "firebase": "^12.16.0",
@@ -25,12 +30,13 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.10",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }
