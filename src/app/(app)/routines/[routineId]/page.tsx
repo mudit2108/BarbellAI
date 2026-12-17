@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { RoutineEditor } from "@/components/routines/RoutineEditor";
+import { EmptyState } from "@/components/ui/Card";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getRoutineById } from "@/lib/firestore/routines";
@@ -30,20 +32,38 @@ export default function RoutineEditorPage() {
   }, [user, isNew, params.routineId]);
 
   if (loading || !user) {
-    return <div className="p-6 text-sm text-gray-500">Loading…</div>;
+    return <p className="py-6 text-sm text-muted">Loading…</p>;
   }
+
+  const header = (
+    <header className="grid min-h-11 grid-cols-[64px_1fr_64px] items-center lg:flex lg:flex-row-reverse lg:justify-end lg:gap-4">
+      <Link href="/routines" className="flex h-11 items-center text-[15px] font-medium text-muted hover:text-fg lg:ml-auto">
+        Cancel
+      </Link>
+      <h1 className="truncate text-center font-display text-[26px] leading-7 font-bold tracking-[0.5px] uppercase lg:text-left lg:text-[32px] lg:leading-9">
+        {isNew ? "New routine" : "Edit routine"}
+      </h1>
+    </header>
+  );
 
   if (exercises.length === 0) {
     return (
-      <p className="p-6 text-center text-sm text-gray-500">
-        Add exercises from Settings before creating a routine.
-      </p>
+      <div className="flex flex-col gap-4">
+        {header}
+        <EmptyState>
+          Add exercises from{" "}
+          <Link href="/settings" className="font-semibold text-accent-bright hover:text-accent-hover">
+            Settings
+          </Link>{" "}
+          before creating a routine.
+        </EmptyState>
+      </div>
     );
   }
 
   return (
-    <div>
-      <h1 className="px-4 pt-4 text-xl font-semibold">{isNew ? "New Routine" : "Edit Routine"}</h1>
+    <div className="flex flex-col gap-3.5 lg:gap-6">
+      {header}
       <RoutineEditor userId={user.uid} exercises={exercises} routine={routine ?? undefined} />
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { SetEntryForm } from "@/components/log/SetEntryForm";
+import { Badge } from "@/components/ui/Badge";
 import type { Exercise, SetEntry } from "@/lib/types";
 import { getDefaultUnit } from "@/lib/utils/preferences";
 import type { ParsedSetCommand } from "@/lib/voice/parser";
@@ -34,9 +35,20 @@ export function VoiceConfirmDialog({
       : `Heard: "${rawTranscript}" — double check the fields below, some details weren't caught.`;
 
   return (
-    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 sm:items-center">
-      <div className="w-full max-w-sm rounded-t-2xl bg-white p-4 sm:rounded-2xl dark:bg-gray-950">
-        <h2 className="mb-2 text-sm font-semibold">Confirm set</h2>
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-scrim sm:items-center sm:p-6">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voice-confirm-title"
+        className="flex max-h-[92dvh] w-full flex-col gap-4 overflow-y-auto rounded-t-sheet border-t border-line-strong bg-surface px-5 pt-2.5 pb-[max(32px,env(safe-area-inset-bottom))] sm:max-w-md sm:rounded-sheet sm:border sm:p-6"
+      >
+        <div aria-hidden="true" className="h-1 w-10 shrink-0 self-center rounded-sm bg-line-handle sm:hidden" />
+        <h2
+          id="voice-confirm-title"
+          className="font-display text-2xl font-bold tracking-[0.5px] uppercase"
+        >
+          Confirm set
+        </h2>
         <SetEntryForm
           sessionId={sessionId}
           ownerId={ownerId}
@@ -52,10 +64,14 @@ export function VoiceConfirmDialog({
           source="voice"
           rawVoiceTranscript={rawTranscript}
           caption={caption}
+          exerciseBadge={
+            parsed.exerciseId ? <Badge tone="accent">Matched</Badge> : <Badge tone="amber">Pick one</Badge>
+          }
+          footnote="Not right? Edit the fields above before saving."
           onSaved={onClose}
           onCancel={onClose}
         />
-      </div>
+      </section>
     </div>
   );
 }

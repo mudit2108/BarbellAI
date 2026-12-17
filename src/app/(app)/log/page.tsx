@@ -1,17 +1,24 @@
 "use client";
 
+import clsx from "clsx";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActiveSessionPanel } from "@/components/log/ActiveSessionPanel";
 import { SetEntryForm } from "@/components/log/SetEntryForm";
 import { VoiceCaptureButton } from "@/components/log/VoiceCaptureButton";
 import { VoiceConfirmDialog } from "@/components/log/VoiceConfirmDialog";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { PageHeader, SectionLabel } from "@/components/ui/PageHeader";
+import { CheckIcon, ChevronRightIcon, PlusIcon, VideoIcon } from "@/components/ui/icons";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getRoutineById, getRoutinesForUser } from "@/lib/firestore/routines";
 import { seedDefaultExercisesIfNeeded } from "@/lib/firestore/seedExercises";
 import { subscribeToSessionSets } from "@/lib/firestore/setEntries";
 import { endSession, getActiveSession, startSession } from "@/lib/firestore/workoutSessions";
-import type { Exercise, RoutineTemplate, SetEntry, WorkoutSession } from "@/lib/types";
+import type { Exercise, RoutineExerciseSpec, RoutineTemplate, SetEntry, WorkoutSession } from "@/lib/types";
+import { formatShortDate, formatTime } from "@/lib/utils/format";
 import { getDefaultUnit } from "@/lib/utils/preferences";
 import type { ParsedSetCommand } from "@/lib/voice/parser";
 
@@ -74,108 +81,212 @@ export default function LogWorkoutPage() {
   }, [session]);
 
   if (!user || session === undefined) {
-    return <div className="p-6 text-sm text-gray-500">Loading…</div>;
+    return <p className="py-6 text-sm text-muted">Loading…</p>;
   }
 
-  return (
-    <div className="mx-auto flex max-w-lg flex-col gap-6 p-4">
-      <header className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">
-          {activeRoutine ? activeRoutine.name : "Log Workout"}
-        </h1>
-        {session && (
-          <button
-            onClick={handleFinish}
-            className="rounded-full border border-gray-300 px-4 py-1.5 text-sm font-medium dark:border-gray-700"
-          >
-            Finish
-          </button>
-        )}
-      </header>
-
-      {!session && (
-        <div className="flex flex-col gap-3">
-          <button
-            onClick={() => handleStart()}
-            className="rounded-full bg-black px-4 py-2 text-sm font-medium text-white dark:bg-white dark:text-black"
-          >
-            Start Workout
-          </button>
-          {routines.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <p className="text-xs font-medium text-gray-500">Or start from a routine</p>
+  if (!session) {
+    return (
+      <div className="flex flex-col gap-4 lg:gap-6">
+        <PageHeader
+          title="Log workout"
+          actions={<span className="text-[13px] text-muted lg:text-sm">{formatShortDate(new Date())}</span>}
+        />
+        <Button size="lg" onClick={() => handleStart()} className="lg:self-start lg:px-8">
+          <PlusIcon size={20} />
+          Start empty workout
+        </Button>
+        {routines.length > 0 && (
+          <section className="flex flex-col gap-2 lg:gap-3">
+            <SectionLabel>Or start from a routine</SectionLabel>
+            <ul className="grid gap-2 lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">
               {routines.map((routine) => (
-                <button
-                  key={routine.id}
-                  onClick={() => handleStart(routine.id)}
-                  className="rounded-full border border-gray-300 px-4 py-2 text-left text-sm font-medium dark:border-gray-700"
-                >
-                  {routine.name}
-                </button>
+                <li key={routine.id}>
+                  <Card padding="none" className="flex items-center gap-3 py-3 pr-3 pl-4">
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-base font-semibold">{routine.name}</span>
+                      <span className="truncate text-[13px] text-muted">
+                        {routine.exercises.length} {routine.exercises.length === 1 ? "exercise" : "exercises"}
+                        {routine.exercises.length > 0 && " · "}
+                        {routine.exercises.map((spec) => exercisesById.get(spec.exerciseId)?.name ?? "?").join(", ")}
+                      </span>
+                    </div>
+                    <Button
+                      variant="soft"
+                      onClick={() => handleStart(routine.id)}
+                      className="h-10 text-sm"
+                      aria-label={`Start ${routine.name}`}
+                    >
+                      Start
+                    </Button>
+                  </Card>
+                </li>
               ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {session && (
-        <>
-          {activeRoutine && (
-            <ul className="flex flex-col gap-1 rounded border border-gray-200 p-3 text-xs dark:border-gray-800">
-              {activeRoutine.exercises.map((spec) => {
-                const loggedCount = sets.filter((s) => s.exerciseId === spec.exerciseId).length;
-                return (
-                  <li key={spec.exerciseId} className="flex justify-between">
-                    <span>{exercisesById.get(spec.exerciseId)?.name ?? "?"}</span>
-                    <span className="text-gray-500">
-                      {loggedCount}/{spec.targetSets} sets × {spec.targetReps} reps
-                    </span>
-                  </li>
-                );
-              })}
             </ul>
-          )}
+          </section>
+        )}
+        <Link
+          href="/form-check"
+          className="flex items-center gap-3.5 rounded-card border border-accent-line bg-accent-soft px-4 py-3.5 transition-colors hover:border-accent lg:max-w-md"
+        >
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-tile bg-accent text-accent-ink">
+            <VideoIcon size={22} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-base font-semibold">Check a lift&apos;s form</span>
+            <span className="text-[13px] leading-[18px] text-fg-3">Film a set and see how it&apos;s tracked</span>
+          </span>
+          <ChevronRightIcon size={18} className="text-accent-bright" />
+        </Link>
+      </div>
+    );
+  }
 
-          <ActiveSessionPanel sets={sets} exercisesById={exercisesById} />
+  const targets = activeRoutine?.exercises;
+  const startedAt = session.startedAt.toDate();
 
-          {showForm ? (
+  return (
+    <div className="flex flex-col gap-3.5 lg:gap-6">
+      <PageHeader
+        title={activeRoutine ? activeRoutine.name : "Workout"}
+        subtitle={
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2 rounded-full bg-accent" />
+            In progress · started {formatTime(startedAt)} · {sets.length} {sets.length === 1 ? "set" : "sets"}
+          </span>
+        }
+        actions={
+          <Button variant="secondary" pill onClick={handleFinish} className="h-10 text-sm lg:h-11 lg:rounded-field lg:px-5 lg:text-[15px]">
+            Finish<span className="hidden lg:inline">&nbsp;workout</span>
+          </Button>
+        }
+      />
+
+      <div className="flex flex-col gap-3.5 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
+        <div className="flex flex-col gap-3.5 lg:gap-4">
+          <ActiveSessionPanel sets={sets} exercisesById={exercisesById} targets={targets} />
+
+          {/* Mobile: manual entry is tucked behind a button. */}
+          <div className="lg:hidden">
+            {showForm ? (
+              <Card>
+                <SetEntryForm
+                  sessionId={session.id}
+                  ownerId={user.uid}
+                  exercises={exercises}
+                  existingSets={sets}
+                  defaultValues={{ unit: getDefaultUnit() }}
+                  onSaved={() => setShowForm(false)}
+                  onCancel={() => setShowForm(false)}
+                />
+              </Card>
+            ) : (
+              <Button variant="secondary" size="lg" block onClick={() => setShowForm(true)} className="h-12 text-[15px]">
+                <PlusIcon size={18} />
+                Add set manually
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="order-first flex flex-col gap-3.5 lg:order-none lg:gap-4">
+          <VoiceCaptureButton
+            exercises={exercises}
+            onResult={(parsed, rawTranscript) => setVoiceResult({ parsed, rawTranscript })}
+          />
+
+          {/* Desktop: manual entry is always visible. */}
+          <Card padding="none" className="hidden flex-col gap-3.5 p-5 lg:flex">
+            <h2 className="text-[15px] font-semibold">Add set</h2>
             <SetEntryForm
               sessionId={session.id}
               ownerId={user.uid}
               exercises={exercises}
               existingSets={sets}
               defaultValues={{ unit: getDefaultUnit() }}
-              onSaved={() => setShowForm(false)}
-              onCancel={() => setShowForm(false)}
             />
-          ) : (
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setShowForm(true)}
-                className="flex-1 rounded-full border border-gray-300 px-4 py-2 text-sm font-medium dark:border-gray-700"
-              >
-                + Add Set
-              </button>
-              <VoiceCaptureButton
-                exercises={exercises}
-                onResult={(parsed, rawTranscript) => setVoiceResult({ parsed, rawTranscript })}
-              />
-            </div>
-          )}
+          </Card>
 
-          {voiceResult && (
-            <VoiceConfirmDialog
-              sessionId={session.id}
-              ownerId={user.uid}
-              exercises={exercises}
-              existingSets={sets}
-              parsed={voiceResult.parsed}
-              rawTranscript={voiceResult.rawTranscript}
-              onClose={() => setVoiceResult(null)}
-            />
-          )}
-        </>
+          {targets && targets.length > 0 && <RoutineProgress targets={targets} sets={sets} exercisesById={exercisesById} />}
+        </div>
+      </div>
+
+      {voiceResult && (
+        <VoiceConfirmDialog
+          sessionId={session.id}
+          ownerId={user.uid}
+          exercises={exercises}
+          existingSets={sets}
+          parsed={voiceResult.parsed}
+          rawTranscript={voiceResult.rawTranscript}
+          onClose={() => setVoiceResult(null)}
+        />
       )}
     </div>
+  );
+}
+
+// Desktop sidebar card: overall routine completion.
+function RoutineProgress({
+  targets,
+  sets,
+  exercisesById,
+}: {
+  targets: RoutineExerciseSpec[];
+  sets: SetEntry[];
+  exercisesById: Map<string, Exercise>;
+}) {
+  const rows = targets.map((spec) => ({
+    spec,
+    logged: sets.filter((s) => s.exerciseId === spec.exerciseId).length,
+  }));
+  const total = rows.reduce((sum, r) => sum + r.spec.targetSets, 0);
+  const done = rows.reduce((sum, r) => sum + Math.min(r.logged, r.spec.targetSets), 0);
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+  return (
+    <Card padding="none" className="hidden flex-col gap-3 p-5 lg:flex">
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-[15px] font-semibold">Routine progress</h2>
+        <span className="text-[13px] text-muted">
+          {done} / {total} sets
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Routine progress"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-1.5 overflow-hidden rounded-full bg-line"
+      >
+        <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+      </div>
+      <ul className="flex flex-col gap-2 text-sm">
+        {rows.map(({ spec, logged }) => {
+          const complete = logged >= spec.targetSets;
+          return (
+            <li key={spec.exerciseId} className={clsx("flex items-center gap-2.5", logged === 0 && "text-muted")}>
+              <span
+                aria-hidden="true"
+                className={clsx(
+                  "flex size-[18px] shrink-0 items-center justify-center rounded-full border",
+                  complete
+                    ? "border-accent bg-accent text-accent-ink"
+                    : logged > 0
+                      ? "border-amber text-amber"
+                      : "border-line-strong",
+                )}
+              >
+                {complete && <CheckIcon size={12} strokeWidth={3} />}
+              </span>
+              <span className="truncate">{exercisesById.get(spec.exerciseId)?.name ?? "?"}</span>
+              <span className="ml-auto shrink-0 text-xs text-muted">
+                {logged}/{spec.targetSets}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }

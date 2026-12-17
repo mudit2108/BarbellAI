@@ -1,6 +1,6 @@
 # Plan: video form check
 
-Status: Phase 0 done (except test clips), Phase 1 next. Last updated 2026-12-17.
+Status: Phase 1 built, waiting on real test clips to sign it off. Last updated 2026-12-17.
 
 ### Progress log
 - **2026-12-17, Phase 0:**
@@ -11,6 +11,13 @@ Status: Phase 0 done (except test clips), Phase 1 next. Last updated 2026-12-17.
   - Checked in headless Chrome on the production build: the model loads on GPU and CPU, and Heavy found the person in a test frame with 33 points.
   - Full found nobody in that same frame, but it was a blurry screen capture with overlay lines drawn on the body. Check Full against real phone clips in Phase 1 before keeping it as the phone default.
   - **Still needed:** the 3–4 test clips.
+- **2026-12-17, Phase 1 (code done, not yet checked on real clips):**
+  - `frameTimes.ts` reads exact frame times from MP4/MOV files, including reordered frames and edit lists. It matches `ffprobe` frame for frame on a 72-second iPhone screen recording and on an H.264 file with B-frames.
+  - `subject.ts` picks the lifter (the person nearest the centre, or one the user taps) and follows them forwards and backwards. When two different people are too close to tell apart it skips the frame. The model sometimes finds the same person twice; heavily overlapping detections are merged.
+  - `smoothing.ts` drops points the model wasn't sure of, fills gaps up to 0.25 s, and smooths with a One Euro filter run forwards and backwards, so there's no lag.
+  - `analyze.ts` steps the video to each real frame time, thins 60 fps clips to 30, and runs the worker. `/form-check` shows the tracked skeleton over the video and can download the pose data as JSON (for test fixtures). There's a link to it from the Log screen.
+  - On a 6-second test clip (cut from the tweet's video) in headless Chrome: Full on GPU runs at about 51 ms per frame, and the lifter is tracked in 92% of frames.
+  - **Done when** the skeleton stays on the body for the whole of each real test clip.
 
 ## Goal
 
