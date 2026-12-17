@@ -28,7 +28,9 @@ async function sizeOf(path) {
 
 async function copyWasm() {
   await mkdir(wasmOut, { recursive: true });
-  for (const name of await readdir(wasmSrc)) {
+  // FilesetResolver.forVisionTasks(path) loads the non-module build (vision_wasm_internal.*);
+  // skip the ES-module variant so deployments don't ship ~15 MB of unused WASM.
+  for (const name of (await readdir(wasmSrc)).filter((n) => !n.includes("_module_"))) {
     const from = join(wasmSrc, name);
     const to = join(wasmOut, name);
     if ((await sizeOf(to)) === (await sizeOf(from))) continue;
