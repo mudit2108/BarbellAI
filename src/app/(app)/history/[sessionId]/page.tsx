@@ -19,7 +19,7 @@ export default function SessionDetailPage() {
     if (!user) return;
     (async () => {
       const [sessionSets, userExercises] = await Promise.all([
-        getSetsForSession(params.sessionId),
+        getSetsForSession(user.uid, params.sessionId),
         getExercisesForUser(user.uid),
       ]);
       setSets(sessionSets);

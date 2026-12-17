@@ -46,13 +46,13 @@ export default function LogWorkoutPage() {
   }, [user]);
 
   useEffect(() => {
-    if (!session) return undefined;
-    const unsubscribe = subscribeToSessionSets(session.id, setSets);
+    if (!session || !user) return undefined;
+    const unsubscribe = subscribeToSessionSets(user.uid, session.id, setSets);
     return () => {
       unsubscribe();
       setSets([]);
     };
-  }, [session]);
+  }, [session, user]);
 
   const exercisesById = useMemo(() => new Map(exercises.map((ex) => [ex.id, ex])), [exercises]);
 

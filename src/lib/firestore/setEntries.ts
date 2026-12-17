@@ -17,11 +17,19 @@ import type { SetEntry, WeightUnit } from "@/lib/types";
 const setsCol = collection(db, "setEntries");
 const typedSetsCol = setsCol.withConverter(setEntryConverter);
 
+// Every query filters on ownerId: security rules only allow reading your own sets,
+// and Firestore rejects any query that could return someone else's.
 export function subscribeToSessionSets(
+  ownerId: string,
   sessionId: string,
   callback: (sets: SetEntry[]) => void,
 ) {
-  const q = query(typedSetsCol, where("sessionId", "==", sessionId), orderBy("loggedAt", "asc"));
+  const q = query(
+    typedSetsCol,
+    where("ownerId", "==", ownerId),
+    where("sessionId", "==", sessionId),
+    orderBy("loggedAt", "asc"),
+  );
   return onSnapshot(q, (snap) => callback(snap.docs.map((d) => d.data())));
 }
 
@@ -48,8 +56,13 @@ export async function deleteSetEntry(setId: string) {
   await deleteDoc(doc(db, "setEntries", setId));
 }
 
-export async function getSetsForSession(sessionId: string): Promise<SetEntry[]> {
-  const q = query(typedSetsCol, where("sessionId", "==", sessionId), orderBy("loggedAt", "asc"));
+export async function getSetsForSession(ownerId: string, sessionId: string): Promise<SetEntry[]> {
+  const q = query(
+    typedSetsCol,
+    where("ownerId", "==", ownerId),
+    where("sessionId", "==", sessionId),
+    orderBy("loggedAt", "asc"),
+  );
   const snap = await getDocs(q);
   return snap.docs.map((d) => d.data());
 }
