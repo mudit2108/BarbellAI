@@ -13,5 +13,7 @@ const firebaseConfig = {
 
 export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+// Projects whose Firestore database isn't named "(default)" set NEXT_PUBLIC_FIREBASE_DATABASE_ID.
+const databaseId = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID || "(default)";
+export const db = getFirestore(app, databaseId);
 export const googleProvider = new GoogleAuthProvider();

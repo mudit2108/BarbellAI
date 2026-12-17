@@ -58,7 +58,7 @@ The app needs a Firebase project before it will run. You set it up once, in your
 
 1. **Create a Firebase project** at [console.firebase.google.com](https://console.firebase.google.com).
 2. **Turn on Google sign-in**: Authentication → Sign-in method → enable the Google provider.
-3. **Create a Firestore database**: Firestore Database → Create database → start in **production mode**.
+3. **Create a Firestore database**: Firestore Database → Create database → start in **production mode**. Keep the database ID as `(default)` if you can. If you give it another name, set `NEXT_PUBLIC_FIREBASE_DATABASE_ID` to that name in step 5.
 4. **Register a web app**: Project settings → Add app → Web. Copy the config values it shows.
 5. **Copy `.env.local.example` to `.env.local`** and fill in the values from step 4:
    ```bash
@@ -71,6 +71,11 @@ The app needs a Firebase project before it will run. You set it up once, in your
    firebase init firestore         # link this folder to your Firebase project; keep firestore.rules as is
    firebase deploy --only firestore:rules
    ```
+   If your database isn't named `(default)`, point the rules at it in `firebase.json` before deploying:
+   ```json
+   { "firestore": [{ "database": "your-database-id", "rules": "firestore.rules" }] }
+   ```
+   then run `firebase deploy --only firestore`.
 7. **Run the app:**
    ```bash
    npm install
@@ -89,7 +94,7 @@ The app needs a Firebase project before it will run. You set it up once, in your
 
 ## Deploying
 
-Connect the repo to [Vercel](https://vercel.com/new), set the same `NEXT_PUBLIC_FIREBASE_*` environment variables in the Vercel project, and push to deploy. Firestore rules deploy separately with the Firebase CLI, not as part of the Vercel build.
+Connect the repo to [Vercel](https://vercel.com/new), set the same `NEXT_PUBLIC_FIREBASE_*` environment variables in the Vercel project, and push to deploy. These values are built into the app, so redeploy after changing them. Also add your Vercel domain under Firebase → Authentication → Settings → **Authorized domains**, or Google sign-in will fail. Firestore rules deploy separately with the Firebase CLI, not as part of the Vercel build.
 
 ## Project layout
 
