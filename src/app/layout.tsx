@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Gym Tracker",
-  description: "Track workouts, progress, and body metrics — including by voice.",
+  title: "BarbellAI",
+  description: "The gym tracker that grades every rep: voice logging, progress tracking and on-device video form checks.",
 };
 
 export default function RootLayout({
