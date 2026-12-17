@@ -64,18 +64,17 @@ The app needs a Firebase project before it will run. You set it up once, in your
    ```bash
    cp .env.local.example .env.local
    ```
-6. **Deploy the security rules** in `firestore.rules`, which limit every collection to its owner:
+6. **Deploy the security rules and indexes**: `firestore.rules` limits every collection to its owner, and `firestore.indexes.json` holds the indexes the app's queries need:
    ```bash
    npm install -g firebase-tools   # if you don't have it
    firebase login
-   firebase init firestore         # link this folder to your Firebase project; keep firestore.rules as is
-   firebase deploy --only firestore:rules
+   firebase use --add              # pick your Firebase project
+   firebase deploy --only firestore
    ```
    If your database isn't named `(default)`, point the rules at it in `firebase.json` before deploying:
    ```json
-   { "firestore": [{ "database": "your-database-id", "rules": "firestore.rules" }] }
+   { "firestore": [{ "database": "your-database-id", "rules": "firestore.rules", "indexes": "firestore.indexes.json" }] }
    ```
-   then run `firebase deploy --only firestore`.
 7. **Run the app:**
    ```bash
    npm install
