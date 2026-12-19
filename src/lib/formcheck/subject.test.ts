@@ -40,6 +40,14 @@ describe("selectLifter", () => {
     ]);
   });
 
+  it("prefers the biggest person over a smaller one who appears first", () => {
+    // A bystander far back is the only full body at first; the lifter (twice the size) appears next.
+    const small = (cx: number) => person(cx).map((p) => ({ ...p, y: 0.5 + (p.y - 0.5) * 0.5 }));
+    const result = selectLifter(frames([small(0.3)], [small(0.3), person(0.6)], [small(0.3), person(0.6)]));
+    expect(result.map((f) => centreX(f.pose))).toEqual([null, expect.closeTo(0.6), expect.closeTo(0.6)]);
+    expect(result[0].status).toBe("lost");
+  });
+
   it("follows the tapped person instead of the centre one", () => {
     const result = selectLifter(frames([person(0.2), person(0.5)], [person(0.21), person(0.5)]), {
       tap: { t: 0, x: 0.2, y: 0.5 },
@@ -65,6 +73,29 @@ describe("selectLifter", () => {
     const result = selectLifter(frames([person(0.5)], [person(0.5), duplicate], [person(0.5)]));
     expect(result.map((f) => f.status)).toEqual(["ok", "ok", "ok"]);
     expect(bodyOf(result[1].pose!)!.torso).toBeCloseTo(0.2);
+  });
+
+  it("does not switch to a much smaller person after a gap", () => {
+    const small = (cx: number) => person(cx).map((p) => ({ ...p, y: 0.5 + (p.y - 0.5) * 0.5 }));
+    const result = selectLifter(
+      [
+        { t: 0, poses: [person(0.5)] },
+        { t: 1, poses: [small(0.6)] }, // lifter out of frame; a bystander nearby, half the size
+      ],
+    );
+    expect(result.map((f) => f.status)).toEqual(["ok", "lost"]);
+  });
+
+  it("picks the lifter up again at their usual size after a run of odd, partial poses", () => {
+    const scaled = (cx: number, k: number) => person(cx).map((p) => ({ ...p, y: 0.5 + (p.y - 0.5) * k }));
+    const result = selectLifter([
+      { t: 0, poses: [person(0.5)] },
+      { t: 0.1, poses: [scaled(0.5, 0.8)] }, // partly out of frame: looks smaller, still accepted
+      { t: 0.2, poses: [scaled(0.5, 0.64)] },
+      { t: 1, poses: [person(0.5)] }, // back to normal: too big a jump from the last pose...
+    ]);
+    // ...but they are the clear main subject, at their usual size and spot, so they are taken back.
+    expect(result.map((f) => f.status)).toEqual(["ok", "ok", "ok", "ok"]);
   });
 
   it("does not jump to someone else when the lifter disappears", () => {

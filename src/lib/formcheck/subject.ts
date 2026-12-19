@@ -35,6 +35,12 @@ const R_HIP = 24;
 const MIN_VISIBILITY = 0.3;
 /** Detections overlapping more than this are taken to be the same person found twice. */
 const DUPLICATE_OVERLAP = 0.5;
+/** The lifter's torso can't appear smaller than this fraction (or bigger than its inverse) of before. */
+const MIN_SIZE_RATIO = 0.75;
+/** After this many seconds without the lifter, a clearly dominant person is taken to be them. */
+const REACQUIRE_AFTER = 0.5;
+/** "Clearly dominant": at least this many times as prominent as anyone else in frame. */
+const REACQUIRE_MARGIN = 1.3;
 
 interface Body {
   x: number;
@@ -88,6 +94,23 @@ export function overlap(a: Pose, b: Pose) {
   return union > 0 ? inter / union : 0;
 }
 
+function prominence(body: Body) {
+  const centrality = 1 - Math.min(1, Math.abs(body.x - 0.5) * 2) * 0.5; // 1 at centre, 0.5 at the edge
+  return body.torso * centrality;
+}
+
+/**
+ * The person who clearly dominates the frame: the most prominent, with nobody else (other than
+ * duplicate detections of them) within REACQUIRE_MARGIN of their prominence. Null if it's close.
+ */
+function clearMainSubject(candidates: { pose: Pose; body: Body }[]) {
+  const ranked = candidates.slice().sort((a, b) => prominence(b.body) - prominence(a.body));
+  const [top] = ranked;
+  const rival = ranked.find((c) => c !== top && overlap(c.pose, top.pose) <= DUPLICATE_OVERLAP);
+  if (rival && prominence(top.body) < REACQUIRE_MARGIN * prominence(rival.body)) return null;
+  return top;
+}
+
 /** Index of the frame to start from and the person to lock onto there. */
 function initialChoice(frames: RawFrame[], aspect: number, tap?: SubjectOptions["tap"]) {
   if (tap) {
@@ -103,17 +126,25 @@ function initialChoice(frames: RawFrame[], aspect: number, tap?: SubjectOptions[
     }
     return null;
   }
-  // Default: in the first frame with anyone usable, the person closest to the centre of the frame.
-  const centre = { x: 0.5, y: 0.5 };
+  // Default: the most prominent person in the clip. The lifter is normally the biggest body in
+  // frame (closest to the camera) and near the centre; people in the background are smaller.
+  // Take the most prominent detection in each frame, then start from the one whose size is
+  // typical for the clip (the median), so one freak detection can't win, and a bystander who is
+  // the only full body while the lifter is partly out of frame isn't chosen either.
+  const tops: { index: number; pose: Pose; torso: number; score: number }[] = [];
   for (let i = 0; i < frames.length; i++) {
-    const candidates = frames[i].poses.filter((p) => bodyOf(p, aspect));
-    if (candidates.length === 0) continue;
-    const pose = candidates.reduce((best, p) =>
-      distance(bodyOf(p, aspect)!, centre, aspect) < distance(bodyOf(best, aspect)!, centre, aspect) ? p : best,
-    );
-    return { index: i, pose };
+    let top: (typeof tops)[number] | null = null;
+    for (const pose of frames[i].poses) {
+      const body = bodyOf(pose, aspect);
+      if (!body) continue;
+      const score = prominence(body);
+      if (!top || score > top.score) top = { index: i, pose, torso: body.torso, score };
+    }
+    if (top) tops.push(top);
   }
-  return null;
+  if (tops.length === 0) return null;
+  const median = tops.map((t) => t.torso).sort((a, b) => a - b)[Math.floor(tops.length / 2)];
+  return tops.reduce((a, b) => (Math.abs(b.torso - median) < Math.abs(a.torso - median) ? b : a));
 }
 
 /**
@@ -132,6 +163,8 @@ export function selectLifter(frames: RawFrame[], options: SubjectOptions = {}): 
 
   out[start.index] = { t: frames[start.index].t, pose: start.pose, status: "ok" };
   const startBody = bodyOf(start.pose, aspect)!;
+  // Where and how big the lifter usually is (the start is chosen to be typical for the clip).
+  const anchor = startBody;
 
   const follow = (step: 1 | -1) => {
     let last = startBody;
@@ -145,9 +178,11 @@ export function selectLifter(frames: RawFrame[], options: SubjectOptions = {}): 
         .sort((a, b) => a.d - b.d);
       if (bodies.length === 0) continue; // stays "missing"
 
-      // A lifter moves well under one torso length in a tenth of a second; allow more after a gap.
+      // A lifter exercises in place: their torso centre moves well under one torso length in a
+      // tenth of a second, and stays within about 1.5 torso lengths of where it was even after a
+      // gap. Bystanders walking past are usually further away than that.
       const elapsed = Math.abs(frame.t - lastT);
-      const reach = last.torso * Math.min(3, 0.75 + 4 * elapsed);
+      const reach = last.torso * Math.min(1.5, 0.6 + 2 * elapsed);
       // Merge duplicate detections of the lifter: of those overlapping the nearest one, keep
       // the closest match in position and size to the lifter so far.
       const sameAsNearest = bodies.filter((c, k) => k === 0 || overlap(c.pose, bodies[0].pose) > DUPLICATE_OVERLAP);
@@ -157,8 +192,26 @@ export function selectLifter(frames: RawFrame[], options: SubjectOptions = {}): 
       const others = bodies.filter((c) => !sameAsNearest.includes(c));
       const best = pick;
       const second = others[0];
-      if (best.d > reach) {
-        out[i].status = "lost";
+      // Body size can't change much between frames (the camera is still): a much smaller or
+      // bigger body is someone else, however close they are.
+      const sizeRatio = best.body.torso / last.torso;
+      if (best.d > reach || sizeRatio < MIN_SIZE_RATIO || sizeRatio > 1 / MIN_SIZE_RATIO) {
+        // Lost for a while (the lifter moved or changed shape a lot while out of view)? Pick them
+        // up again if one person clearly stands out as the main subject in this frame.
+        const main = elapsed > REACQUIRE_AFTER ? clearMainSubject(bodies) : null;
+        // ...and only if they're about the lifter's usual size, near where the lifter exercises.
+        const fits =
+          main &&
+          distance(main.body, anchor, aspect) < 2 * anchor.torso &&
+          main.body.torso / anchor.torso > MIN_SIZE_RATIO &&
+          main.body.torso / anchor.torso < 1 / MIN_SIZE_RATIO;
+        if (!main || !fits) {
+          out[i].status = "lost";
+          continue;
+        }
+        out[i] = { t: frame.t, pose: main.pose, status: "ok" };
+        last = main.body;
+        lastT = frame.t;
         continue;
       }
       if (second && second.d - best.d < 0.25 * last.torso) {

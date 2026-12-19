@@ -73,3 +73,6 @@ recordings/
 # MediaPipe runtime + pose models, fetched by scripts/prepare-mediapipe.mjs
 /public/mediapipe/
 .firebaserc
+
+# Local test clips and their pose data (personal videos, never committed)
+/clips/
