@@ -25,6 +25,13 @@ Status: Phase 1 built, waiting on real test clips to sign it off. Last updated 2
   - Fixes from these clips: the lifter is now chosen as the typical most prominent person across the whole clip (not whoever is complete in the first frame); a body that suddenly changes size is not accepted as the lifter; the allowed jump after a gap is smaller; and the lifter is picked up again after a run of odd poses if they clearly dominate the frame at their usual size and spot.
   - A few frames can still go to a bystander when the lifter is fully out of frame and the bystander is a similar size and in the same area. The "tap the lifter" option covers this.
   - Raw pose data for each clip is in `clips/poses/` (not committed: these are personal videos). Phase 2 will cut small fixtures from the squat clips.
+- **2026-12-20, live filming check** ("Film now" on `/form-check`):
+  - Pick the exercise, open the camera, prop the phone up. The pose model runs on the preview about 8 times a second, and `setupCheck.ts` turns what it sees into one instruction at a time, shown on screen, and read out loud only if the user switches that on (off by default): step into frame, too dark, someone close by, head or feet cut off, too far or too close, turn side-on, phone tilted, raise or lower the phone, move to the centre.
+  - An issue is shown only if it appears in at least half of the last second's frames, so the advice doesn't flicker. The spot counts as good after 1.5 s with nothing blocking.
+  - Optionally it starts recording by itself (5 s countdown, on screen and spoken if tips are on), then sends the clip straight to analysis.
+  - Thresholds were calibrated on the real clips. Shoulder/hip spread relative to torso length is 0.07–0.19 (median) side-on and 0.67–1.40 facing the camera, so the cut-off is 0.5. "Raise the phone" uses hip height in the picture, which works because the horizon of an upright phone runs through the middle of the frame.
+  - Tested in Chrome with a fake camera playing the clips: the side-on squat gets "Good spot" plus "raise the phone"; the front-on squat gets "Turn side-on"; recording and analysis work end to end.
+  - Recordings made in Chrome are fragmented MP4, so `frameTimes.ts` now also reads frame times from moof/trun boxes. It also no longer shifts times to start at 0 when there's no edit list, matching Chrome and ffmpeg. Every test file matches `ffprobe` exactly.
 
 ## Goal
 

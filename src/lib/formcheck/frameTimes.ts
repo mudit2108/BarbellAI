@@ -22,7 +22,7 @@ interface Box {
   end: number;
 }
 
-const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl", "edts"]);
+const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl", "edts", "mvex"]);
 
 function fourcc(bytes: Uint8Array, at: number) {
   return String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
@@ -77,12 +77,18 @@ async function readMoov(read: ReadBytes, fileSize: number): Promise<Uint8Array> 
 }
 
 interface TrackTables {
+  trackId: number;
   handler: string;
   timescale: number;
   stts: Array<[count: number, delta: number]>;
   ctts: Array<[count: number, offset: number]>;
   /** Edit list: which parts of the media play, in order. Empty means "play everything". */
   edits: Edit[];
+  /**
+   * Presentation times in track ticks, for fragmented MP4 (what browsers record with
+   * MediaRecorder): their sample timing lives in moof fragments, not in stts/ctts.
+   */
+  ticks?: number[];
 }
 
 export interface Edit {
@@ -94,7 +100,7 @@ export interface Edit {
 
 function parseTrack(moov: Uint8Array, trak: Box): TrackTables {
   const dv = view(moov);
-  const tables: TrackTables = { handler: "", timescale: 0, stts: [], ctts: [], edits: [] };
+  const tables: TrackTables = { trackId: 0, handler: "", timescale: 0, stts: [], ctts: [], edits: [] };
 
   const walk = (start: number, end: number) => {
     for (const box of childBoxes(moov, start, end)) {
@@ -105,6 +111,9 @@ function parseTrack(moov: Uint8Array, trak: Box): TrackTables {
       const p = box.start;
       const version = moov[p];
       switch (box.type) {
+        case "tkhd":
+          tables.trackId = dv.getUint32(p + (version === 1 ? 20 : 12));
+          break;
         case "hdlr":
           // QuickTime files have a second hdlr inside minf (a data handler such as "alis");
           // the track type comes from the first one, in mdia.
@@ -152,21 +161,31 @@ function parseTrack(moov: Uint8Array, trak: Box): TrackTables {
  * The edit list decides which frames are shown and when: frames outside every edit
  * (e.g. decoder priming frames before the first edit) are dropped.
  */
-export function frameTimesFromTables(t: Omit<TrackTables, "handler">, movieTimescale: number): number[] {
-  const ticks: number[] = [];
-  let decodeTime = 0;
-  for (const [count, delta] of t.stts) {
-    for (let i = 0; i < count; i++) {
-      ticks.push(decodeTime);
-      decodeTime += delta;
+export function frameTimesFromTables(
+  t: Omit<TrackTables, "handler" | "trackId">,
+  movieTimescale: number,
+): number[] {
+  let ticks: number[] = [];
+  if (t.ticks) {
+    ticks = t.ticks.slice();
+  } else {
+    let decodeTime = 0;
+    for (const [count, delta] of t.stts) {
+      for (let i = 0; i < count; i++) {
+        ticks.push(decodeTime);
+        decodeTime += delta;
+      }
+    }
+    let sample = 0;
+    for (const [count, offset] of t.ctts) {
+      for (let i = 0; i < count && sample < ticks.length; i++) ticks[sample++] += offset;
     }
   }
-  let sample = 0;
-  for (const [count, offset] of t.ctts) {
-    for (let i = 0; i < count && sample < ticks.length; i++) ticks[sample++] += offset;
-  }
+  if (ticks.length === 0) return [];
   const sorted = ticks.sort((a, b) => a - b);
-  if (t.edits.length === 0) return sorted.map((tick) => (tick - sorted[0]) / t.timescale);
+  // No edit list: times are as written (players such as Chrome and ffmpeg don't shift them to 0,
+  // e.g. when an encoder delay makes the first frame start a little after 0).
+  if (t.edits.length === 0) return sorted.map((tick) => tick / t.timescale);
 
   const times: number[] = [];
   let movieTime = 0; // seconds, where the current edit starts in the presentation
@@ -191,14 +210,96 @@ function mvhdTimescale(moov: Uint8Array): number {
   return view(moov).getUint32(mvhd.start + (moov[mvhd.start] === 1 ? 20 : 12));
 }
 
+/** Default sample duration per track from moov/mvex/trex (used by fragments that omit it). */
+function trexDefaults(moov: Uint8Array) {
+  const dv = view(moov);
+  const defaults = new Map<number, number>();
+  const walk = (start: number, end: number) => {
+    for (const box of childBoxes(moov, start, end)) {
+      if (box.type === "mvex") walk(box.start, box.end);
+      else if (box.type === "trex") defaults.set(dv.getUint32(box.start + 4), dv.getUint32(box.start + 12));
+    }
+  };
+  walk(8, moov.length);
+  return defaults;
+}
+
+/**
+ * Collects a track's presentation times (in track ticks) from the moof fragments of a
+ * fragmented MP4. Reads only the small moof boxes; media data is skipped.
+ */
+async function fragmentTicks(read: ReadBytes, fileSize: number, trackId: number, defaultDuration: number) {
+  const ticks: number[] = [];
+  let decodeTime = 0;
+  let at = 0;
+  while (at + 8 <= fileSize) {
+    const head = await read(at, Math.min(16, fileSize - at));
+    const hv = view(head);
+    let size = hv.getUint32(0);
+    const type = fourcc(head, 4);
+    if (size === 1) size = u64(hv, 8);
+    else if (size === 0) size = fileSize - at;
+    if (size < 8) break;
+    if (type === "moof") {
+      const moof = await read(at, size);
+      const dv = view(moof);
+      for (const traf of childBoxes(moof, 8, moof.length).filter((b) => b.type === "traf")) {
+        const parts = childBoxes(moof, traf.start, traf.end);
+        const tfhd = parts.find((b) => b.type === "tfhd");
+        if (!tfhd || dv.getUint32(tfhd.start + 4) !== trackId) continue;
+        // tfhd: optional fields in order, present according to its flags.
+        const tfhdFlags = dv.getUint32(tfhd.start) & 0xffffff;
+        let q = tfhd.start + 8;
+        if (tfhdFlags & 0x1) q += 8; // base data offset
+        if (tfhdFlags & 0x2) q += 4; // sample description index
+        const fragmentDuration = tfhdFlags & 0x8 ? dv.getUint32(q) : defaultDuration;
+
+        const tfdt = parts.find((b) => b.type === "tfdt");
+        if (tfdt) decodeTime = moof[tfdt.start] === 1 ? u64(dv, tfdt.start + 4) : dv.getUint32(tfdt.start + 4);
+
+        for (const trun of parts.filter((b) => b.type === "trun")) {
+          const version = moof[trun.start];
+          const flags = dv.getUint32(trun.start) & 0xffffff;
+          const count = dv.getUint32(trun.start + 4);
+          let r = trun.start + 8;
+          if (flags & 0x1) r += 4; // data offset
+          if (flags & 0x4) r += 4; // first sample flags
+          for (let i = 0; i < count; i++) {
+            let duration = fragmentDuration;
+            let offset = 0;
+            if (flags & 0x100) {
+              duration = dv.getUint32(r);
+              r += 4;
+            }
+            if (flags & 0x200) r += 4; // size
+            if (flags & 0x400) r += 4; // flags
+            if (flags & 0x800) {
+              offset = version === 0 ? dv.getUint32(r) : dv.getInt32(r);
+              r += 4;
+            }
+            ticks.push(decodeTime + offset);
+            decodeTime += duration;
+          }
+        }
+      }
+    }
+    at += size;
+  }
+  return ticks;
+}
+
 export async function readVideoTiming(read: ReadBytes, fileSize: number): Promise<VideoTiming> {
   const moov = await readMoov(read, fileSize);
   const traks = childBoxes(moov, 8, moov.length).filter((b) => b.type === "trak");
   const video = traks.map((trak) => parseTrack(moov, trak)).find((t) => t.handler === "vide");
-  if (!video || !video.timescale || video.stts.length === 0) {
-    throw new Error("No video track with timing tables found");
+  if (!video || !video.timescale) throw new Error("No video track found");
+  if (video.stts.every(([count]) => count === 0)) {
+    // Fragmented MP4: timing lives in the moof boxes.
+    video.ticks = await fragmentTicks(read, fileSize, video.trackId, trexDefaults(moov).get(video.trackId) ?? 0);
   }
+  if (!video.ticks?.length && video.stts.length === 0) throw new Error("No video timing tables found");
   const frameTimes = frameTimesFromTables(video, mvhdTimescale(moov) || video.timescale);
+  if (frameTimes.length === 0) throw new Error("The video has no frames");
   const span = frameTimes.length > 1 ? frameTimes[frameTimes.length - 1] - frameTimes[0] : 0;
   return {
     frameTimes,
