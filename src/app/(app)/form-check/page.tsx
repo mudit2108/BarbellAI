@@ -4,10 +4,12 @@
 // Scoring and the full report come in later phases; for now this is where tracking is checked
 // against real clips, and where a clip's pose data can be saved as JSON for tests.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CameraSetup } from "@/components/formcheck/CameraSetup";
 import { PoseOverlayPlayer } from "@/components/formcheck/PoseOverlayPlayer";
 import { Button, Card, PageHeader, Segmented, ShieldIcon, Stat } from "@/components/ui";
 import { analyzeVideo, type PoseTrackFile } from "@/lib/formcheck/analyze";
 import type { PoseModel } from "@/lib/formcheck/poseMessages";
+import { SETUP_PROFILES } from "@/lib/formcheck/setupCheck";
 import { smoothTrack } from "@/lib/formcheck/smoothing";
 import { overlap, selectLifter, type SubjectOptions } from "@/lib/formcheck/subject";
 
@@ -17,11 +19,15 @@ type Stage =
   | { kind: "done"; track: PoseTrackFile }
   | { kind: "error"; message: string };
 
-const TIPS = [
-  "Film from the side, with your whole body and the bar in frame.",
-  "Prop the phone at about hip height and keep it still.",
-  "10–20 seconds is plenty: a few reps.",
-];
+type Source = "film" | "upload";
+
+/** iOS only reports phone tilt after asking, and only from a tap. Other browsers just report it. */
+async function askForTilt() {
+  const request = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }).requestPermission;
+  if (typeof request === "function") await request().catch(() => "denied");
+}
+
+const label = "text-[13px] font-semibold tracking-[0.8px] text-muted uppercase";
 
 function formatSeconds(s: number) {
   return s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
@@ -33,6 +39,10 @@ export default function FormCheckPage() {
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [tap, setTap] = useState<SubjectOptions["tap"]>();
   const [picking, setPicking] = useState(false);
+  const [source, setSource] = useState<Source>("film");
+  const [exerciseId, setExerciseId] = useState("squat");
+  const [filming, setFilming] = useState(false);
+  const profile = SETUP_PROFILES.find((p) => p.id === exerciseId) ?? SETUP_PROFILES[0];
   const abortRef = useRef<AbortController | null>(null);
 
   const videoUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
@@ -53,15 +63,15 @@ export default function FormCheckPage() {
     ? track.frames.some((f) => f.poses.some((a, i) => f.poses.some((b, j) => j > i && overlap(a, b) < 0.2)))
     : false;
 
-  const run = async () => {
-    if (!file) return;
+  const run = async (clip: File | null = file) => {
+    if (!clip) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setTap(undefined);
     setStage({ kind: "running", done: 0, total: 0, startedAt: performance.now(), secondsLeft: null });
     try {
-      const result = await analyzeVideo(file, {
+      const result = await analyzeVideo(clip, {
         model,
         signal: controller.signal,
         onProgress: (done, total) => {
@@ -103,52 +113,103 @@ export default function FormCheckPage() {
         }
       />
 
-      <Card className="flex flex-col gap-4">
-        <label className="block">
-          <span className="text-[13px] font-semibold tracking-[0.8px] text-muted uppercase">Video</span>
-          <input
-            type="file"
-            accept="video/*"
-            disabled={running}
-            onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null);
-              setStage({ kind: "idle" });
-            }}
-            className="mt-2 block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-line-strong file:bg-surface-raised file:px-4 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-line"
-          />
-        </label>
-
-        <div className="flex flex-col gap-2">
-          <span className="text-[13px] font-semibold tracking-[0.8px] text-muted uppercase">Accuracy</span>
+      {filming ? (
+        <CameraSetup
+          profile={profile}
+          onCancel={() => setFilming(false)}
+          onRecorded={(clip) => {
+            setFilming(false);
+            setFile(clip);
+            void run(clip);
+          }}
+        />
+      ) : (
+        <Card className="flex flex-col gap-4">
           <Segmented
-            label="Accuracy"
-            value={model}
-            onChange={(value) => !running && setModel(value)}
+            label="Video source"
+            value={source}
+            onChange={(value) => !running && setSource(value)}
             options={[
-              { value: "full", label: "Standard" },
-              { value: "heavy", label: "High (slower)" },
+              { value: "film", label: "Film now" },
+              { value: "upload", label: "Upload a video" },
             ]}
-            className="max-w-sm"
           />
-        </div>
 
-        <ul className="space-y-1 text-sm text-muted">
-          {TIPS.map((tip) => (
-            <li key={tip}>• {tip}</li>
-          ))}
-        </ul>
+          <div className="flex flex-col gap-2">
+            <span className={label}>Exercise</span>
+            <Segmented
+              label="Exercise"
+              variant="chips"
+              value={exerciseId}
+              onChange={setExerciseId}
+              options={SETUP_PROFILES.map((p) => ({ value: p.id, label: p.name }))}
+            />
+            <p className="text-sm text-muted">{profile.tip}</p>
+          </div>
 
-        <div className="flex gap-3">
-          <Button onClick={run} disabled={!file || running} pill>
-            {stage.kind === "done" ? "Analyse again" : "Analyse"}
-          </Button>
-          {running && (
-            <Button variant="secondary" pill onClick={() => abortRef.current?.abort()}>
-              Cancel
-            </Button>
+          {source === "upload" && (
+            <label className="block">
+              <span className={label}>Video</span>
+              <input
+                type="file"
+                accept="video/*"
+                disabled={running}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null);
+                  setStage({ kind: "idle" });
+                }}
+                className="mt-2 block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-line-strong file:bg-surface-raised file:px-4 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-line"
+              />
+            </label>
           )}
-        </div>
-      </Card>
+
+          <div className="flex flex-col gap-2">
+            <span className={label}>Accuracy</span>
+            <Segmented
+              label="Accuracy"
+              value={model}
+              onChange={(value) => !running && setModel(value)}
+              options={[
+                { value: "full", label: "Standard" },
+                { value: "heavy", label: "High (slower)" },
+              ]}
+              className="max-w-sm"
+            />
+          </div>
+
+          {source === "film" && (
+            <p className="text-sm text-fg-3">
+              The camera checks your spot live and tells you what to fix: distance, angle, phone height and light.
+              When it&apos;s good, it counts down and records. Prop the phone up first.
+            </p>
+          )}
+
+          <div className="flex gap-3">
+            {source === "film" ? (
+              <Button
+                pill
+                disabled={running}
+                onClick={async () => {
+                  await askForTilt();
+                  setStage({ kind: "idle" });
+                  setFilming(true);
+                }}
+              >
+                Open camera
+              </Button>
+            ) : (
+              <Button onClick={() => run()} disabled={!file || running} pill>
+                {stage.kind === "done" ? "Analyse again" : "Analyse"}
+              </Button>
+            )}
+            {running && (
+              <Button variant="secondary" pill onClick={() => abortRef.current?.abort()}>
+                Cancel
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
 
       {stage.kind === "running" && (
         <section className="space-y-2" aria-live="polite">

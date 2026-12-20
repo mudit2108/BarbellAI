@@ -18,6 +18,20 @@ Status: Phase 1 built, waiting on real test clips to sign it off. Last updated 2
   - `analyze.ts` steps the video to each real frame time, thins 60 fps clips to 30, and runs the worker. `/form-check` shows the tracked skeleton over the video and can download the pose data as JSON (for test fixtures). There's a link to it from the Log screen.
   - On a 6-second test clip (cut from the tweet's video) in headless Chrome: Full on GPU runs at about 51 ms per frame, and the lifter is tracked in 92% of frames.
   - **Done when** the skeleton stays on the body for the whole of each real test clip.
+- **2026-12-19, first real clips** (9 iPhone clips: squats, push-ups, pull-ups; 4K HEVC, filmed from floor height, other people in some):
+  - Chrome decodes the HEVC clips fine. Analysis runs at about 33–60 ms per frame on GPU, so a 20-second clip takes 30–60 s.
+  - Side-view squats (the first lift): the lifter is tracked in 91–93% of frames, and the skeleton stays on the body from standing to the bottom.
+  - Push-ups and pull-ups track worse (41–84%), almost all because of framing: the camera was close, so hips, legs or the head were out of frame, and the tracker needs both shoulders and hips.
+  - Fixes from these clips: the lifter is now chosen as the typical most prominent person across the whole clip (not whoever is complete in the first frame); a body that suddenly changes size is not accepted as the lifter; the allowed jump after a gap is smaller; and the lifter is picked up again after a run of odd poses if they clearly dominate the frame at their usual size and spot.
+  - A few frames can still go to a bystander when the lifter is fully out of frame and the bystander is a similar size and in the same area. The "tap the lifter" option covers this.
+  - Raw pose data for each clip is in `clips/poses/` (not committed: these are personal videos). Phase 2 will cut small fixtures from the squat clips.
+- **2026-12-20, live filming check** ("Film now" on `/form-check`):
+  - Pick the exercise, open the camera, prop the phone up. The pose model runs on the preview about 8 times a second, and `setupCheck.ts` turns what it sees into one instruction at a time, shown on screen, and read out loud only if the user switches that on (off by default): step into frame, too dark, someone close by, head or feet cut off, too far or too close, turn side-on, phone tilted, raise or lower the phone, move to the centre.
+  - An issue is shown only if it appears in at least half of the last second's frames, so the advice doesn't flicker. The spot counts as good after 1.5 s with nothing blocking.
+  - Optionally it starts recording by itself (5 s countdown, on screen and spoken if tips are on), then sends the clip straight to analysis.
+  - Thresholds were calibrated on the real clips. Shoulder/hip spread relative to torso length is 0.07–0.19 (median) side-on and 0.67–1.40 facing the camera, so the cut-off is 0.5. "Raise the phone" uses hip height in the picture, which works because the horizon of an upright phone runs through the middle of the frame.
+  - Tested in Chrome with a fake camera playing the clips: the side-on squat gets "Good spot" plus "raise the phone"; the front-on squat gets "Turn side-on"; recording and analysis work end to end.
+  - Recordings made in Chrome are fragmented MP4, so `frameTimes.ts` now also reads frame times from moof/trun boxes. It also no longer shifts times to start at 0 when there's no edit list, matching Chrome and ffmpeg. Every test file matches `ffprobe` exactly.
 
 ## Goal
 
@@ -28,7 +42,7 @@ The user uploads (or records) a short clip of one set. The app finds the body in
 | Question | Decision |
 |---|---|
 | Where the processing runs | In the browser with `@mediapipe/tasks-vision`. The video never leaves the device, and there's no server. |
-| First lift | Overhead Press, side view, recognising push press as a variant (leg drive allowed, not counted as an error) |
+| First lift | **Squat**, side view (changed 2026-12-19: the first test clips were squats, push-ups and pull-ups). Bodyweight or barbell. Overhead press follows later as the second lift. |
 | Where checks live | Both: from a logged set ("Check form") and as standalone checks |
 | Main device | Phone. The default model is Pose Landmarker **Full**, with Heavy as an option on desktop. |
 | Converting pixels to cm | Height in Settings, with segment lengths estimated from it and optionally replaced by measured values (see below) |
@@ -64,11 +78,12 @@ src/lib/formcheck/
   barTracker.ts      follow a point the user taps on the plate
   smoothing.ts       fill missed frames, smooth jitter in the points
   geometry.ts        joint angles, which side faces the camera, pixels → cm
-  reps.ts            split the bar-height signal into reps and phases (dip/press/lockout/lower)
+  reps.ts            split a height signal (hips for squat, bar for press) into reps and phases
   scoring.ts         check results → score per rep
   lifts/
     types.ts         the shape every lift's rule set follows
-    overheadPress.ts
+    squat.ts
+    overheadPress.ts   (second lift)
 src/components/formcheck/
   ClipPicker.tsx       pick or record a file, filming tips, check length and size
   AnalysisProgress.tsx
@@ -101,28 +116,28 @@ scripts/prepare-mediapipe.mjs  copies model + WASM files into public/mediapipe/
 - **Done when:** the skeleton drawn over each test clip stays on the body for the whole clip.
 
 ### Phase 2: measurements and reps (2–3 days)
-- Measure elbow, knee and torso angles, forearm from vertical, and bar position relative to shoulder and midfoot.
-- **Bar tracking:** the user taps a clear point on the plate (e.g. the centre of the sleeve) in the first frame, and `barTracker.ts` follows it through the clip by matching a small image patch around it. If no point is tapped, or the tracker loses the plate, fall back to the wrist, which is close enough for a press. A tapped plate edge also gives a second scale check (standard plates are 45 cm across).
+- Squat measurements (side view, using the side facing the camera): knee and hip angles, torso angle from vertical, hip height relative to the knee (depth), knee travel past the toes, and heel lift.
+- **Bar tracking** (barbell squats, and later the press): the user taps a clear point on the plate (e.g. the centre of the sleeve) in the first frame, and `barTracker.ts` follows it through the clip by matching a small image patch around it. Bodyweight squats don't need it. A tapped plate edge also gives a second scale check (standard plates are 45 cm across).
 - Add Settings → Body measurements: height, plus segment lengths estimated from height, each of which can be replaced with a measured value. Save in `users/{uid}`.
 - Get pixels per cm from the median of segment lengths (pixels vs cm) across frames. Flag frames where segment proportions show the camera isn't side-on. If height isn't set, show relative units.
 - Calculate speed from the real frame times.
-- Detect reps from bar height with some tolerance, so small wobbles don't count as reps. Split each rep into dip → press → lockout → lower.
+- Detect reps from hip height with some tolerance, so small wobbles don't count as reps. Split each rep into descent → bottom → ascent → top.
 - **Done when:** rep counts are right on all test clips, and angles are within about 5° of a manual check.
 
 ### Phase 3: rules and scoring (1 day)
-- Overhead press checks:
-  - dip depth: knee below about 150° means push press (variant, not scored)
-  - torso shift in the dip
-  - elbow angle at lockout
-  - arm vertical at the top
-  - bar over midfoot at the top
-  - torso lean back at the top
-  - forearm vertical in the rack
-  - lowering time
-  - peak speed and speed drop across the set (shown, not scored)
+- Squat checks:
+  - depth: hip crease at or below the top of the knee (borderline just above, error well above)
+  - depth consistency across the set
+  - torso lean at the bottom (judged against how far the hips travel back, since some lean is normal)
+  - heels staying down
+  - knee travel past the toes (shown, not scored on its own: it's fine if heels stay down)
+  - full lockout at the top (hips and knees straight)
+  - descent and ascent time, pause at the bottom
+  - speed drop across the set (shown, not scored)
+- Overhead press checks (second lift): dip depth (push press as a variant), torso shift in the dip, elbow lockout, arm vertical and bar over midfoot at the top, lean back, forearm angle in the rack, lowering time.
 - Each check gives ok, borderline, error or variant, and a weighted total gives a score out of 100.
 - All thresholds and weights go in one config object, so they're easy to adjust.
-- **Done when:** the short-lockout clip loses points for lockout and the strict clip doesn't.
+- **Done when:** a deliberately shallow squat clip loses points for depth and a full-depth clip doesn't.
 
 ### Phase 4: overlay UI (2 days, phone layout first)
 - `OverlayPlayer` redraws on every new video frame (`requestVideoFrameCallback`): skeleton, colour-coded angle markers and the fading bar path.

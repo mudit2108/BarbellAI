@@ -108,6 +108,26 @@ describe("readVideoTiming", () => {
     expect(timing.frameTimes).toEqual([0, 1 / 30, 2 / 30]);
   });
 
+  it("reads fragmented MP4 (as recorded by browsers), with defaults and per-sample values", async () => {
+    // moov: one video track (id 1) with empty sample tables, trex default duration 10.
+    const tkhd = box("tkhd", fullHeader(), u32(0), u32(0), u32(1), new Uint8Array(68));
+    const hdlr = box("hdlr", fullHeader(), u32(0), new TextEncoder().encode("vide"), new Uint8Array(12));
+    const mdhd = box("mdhd", fullHeader(), u32(0), u32(0), u32(300), u32(0), u32(0));
+    const stbl = box("stbl", box("stts", fullHeader(), u32(0)));
+    const trak = box("trak", tkhd, box("mdia", mdhd, hdlr, box("minf", stbl)));
+    const trex = box("trex", fullHeader(), u32(1), u32(1), u32(10), u32(0), u32(0));
+    const mvhd = box("mvhd", fullHeader(), u32(0), u32(0), u32(1000), u32(0), new Uint8Array(80));
+    const moov = box("moov", mvhd, trak, box("mvex", trex));
+    // Fragment 1: 2 samples using the default duration (tfhd flags 0, trun flags 0).
+    const moof1 = box("moof", box("traf", box("tfhd", u32(0), u32(1)), box("tfdt", fullHeader(), u32(0)), box("trun", u32(0), u32(2))));
+    // Fragment 2: per-sample durations (0x100) and signed composition offsets (0x800, version 1).
+    const trun2 = box("trun", u32((1 << 24) | 0x100 | 0x800), u32(2), u32(11), i32(0), u32(9), i32(0));
+    const moof2 = box("moof", box("traf", box("tfhd", u32(0), u32(1)), box("tfdt", fullHeader(), u32(20)), trun2));
+    const bytes = concat(box("ftyp", new Uint8Array(8)), moov, moof1, box("mdat", new Uint8Array(100)), moof2, box("mdat", new Uint8Array(100)));
+    const timing = await readVideoTiming(reader(bytes), bytes.length);
+    expect(timing.frameTimes).toEqual([0, 10 / 300, 20 / 300, 31 / 300]);
+  });
+
   it("rejects files without a moov box", async () => {
     const bytes = box("ftyp", new Uint8Array(8));
     await expect(readVideoTiming(reader(bytes), bytes.length)).rejects.toThrow(/moov/);

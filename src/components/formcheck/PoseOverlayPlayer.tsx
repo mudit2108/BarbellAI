@@ -3,19 +3,7 @@
 // Plays the clip with the lifter's skeleton drawn on top, redrawn on every video frame.
 import { useEffect, useRef } from "react";
 import type { SmoothedFrame } from "@/lib/formcheck/smoothing";
-
-// MediaPipe pose connections (face omitted: it isn't used for lifting).
-const BONES: [number, number][] = [
-  [11, 12], [11, 23], [12, 24], [23, 24], // torso
-  [11, 13], [13, 15], [12, 14], [14, 16], // arms
-  [15, 17], [15, 19], [16, 18], [16, 20], // hands
-  [23, 25], [25, 27], [24, 26], [26, 28], // legs
-  [27, 29], [29, 31], [27, 31], [28, 30], [30, 32], [28, 32], // feet
-];
-const JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
-
-const TEAL = "#2DD4BF";
-const AMBER = "#F5B841";
+import { AMBER, drawSkeleton, fitPicture, TEAL } from "./skeleton";
 
 /** Index of the last frame at or before time t (binary search; frames are sorted by time). */
 function frameAt(frames: SmoothedFrame[], t: number) {
@@ -63,40 +51,11 @@ export function PoseOverlayPlayer({ src, frames, onPick }: Props) {
       if (frames.length === 0 || !video.videoWidth) return;
 
       // The video is letterboxed inside its box (object-contain): map 0–1 coords to the shown picture.
-      const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
-      const pw = video.videoWidth * scale;
-      const ph = video.videoHeight * scale;
-      const ox = (w - pw) / 2;
-      const oy = (h - ph) / 2;
       const frame = frames[frameAt(frames, mediaTime)];
-      const at = (i: number) => {
-        const p = frame.points[i];
-        return p ? { x: ox + p.x * pw, y: oy + p.y * ph } : null;
-      };
-
-      ctx.globalAlpha = frame.filled ? 0.45 : 1;
-      ctx.lineWidth = 3;
-      ctx.lineCap = "round";
-      ctx.strokeStyle = frame.filled ? AMBER : TEAL;
-      for (const [a, b] of BONES) {
-        const pa = at(a);
-        const pb = at(b);
-        if (!pa || !pb) continue;
-        ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.lineTo(pb.x, pb.y);
-        ctx.stroke();
-      }
-      ctx.fillStyle = "#0E1116";
-      for (const i of JOINTS) {
-        const p = at(i);
-        if (!p) continue;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+      drawSkeleton(ctx, frame.points, fitPicture(video.videoWidth, video.videoHeight, w, h), {
+        color: frame.filled ? AMBER : TEAL,
+        alpha: frame.filled ? 0.45 : 1,
+      });
     };
 
     // requestVideoFrameCallback gives the exact time of the frame on screen; fall back to animation frames.
