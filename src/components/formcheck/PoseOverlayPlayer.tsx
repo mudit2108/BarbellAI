@@ -22,11 +22,21 @@ interface Props {
   frames: SmoothedFrame[];
   /** When set, clicks on the video report a 0–1 position and the current time (for "tap the lifter"). */
   onPick?: (pick: { t: number; x: number; y: number }) => void;
+  /** Jumps to this time and pauses. `key` changes on every request, so the same time can be asked twice. */
+  seek?: { t: number; key: number };
 }
 
-export function PoseOverlayPlayer({ src, frames, onPick }: Props) {
+export function PoseOverlayPlayer({ src, frames, onPick, seek }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !seek) return;
+    video.pause();
+    video.currentTime = seek.t;
+    video.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [seek]);
 
   useEffect(() => {
     const video = videoRef.current;

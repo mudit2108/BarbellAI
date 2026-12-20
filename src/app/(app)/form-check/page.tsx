@@ -1,13 +1,14 @@
 "use client";
 
-// Form check, Phase 1: analyse a clip, follow the lifter, and show the tracked skeleton.
-// Scoring and the full report come in later phases; for now this is where tracking is checked
-// against real clips, and where a clip's pose data can be saved as JSON for tests.
+// Form check: film or upload a clip, follow the lifter, show the tracked skeleton and, for lifts
+// that have scoring (squat so far), score each rep. A clip's pose data can be saved as JSON for tests.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CameraSetup } from "@/components/formcheck/CameraSetup";
+import { LiftReport } from "@/components/formcheck/LiftReport";
 import { PoseOverlayPlayer } from "@/components/formcheck/PoseOverlayPlayer";
 import { Button, Card, PageHeader, Segmented, ShieldIcon, Stat } from "@/components/ui";
 import { analyzeVideo, type PoseTrackFile } from "@/lib/formcheck/analyze";
+import { analyzeSquat } from "@/lib/formcheck/lifts/squat";
 import type { PoseModel } from "@/lib/formcheck/poseMessages";
 import { SETUP_PROFILES } from "@/lib/formcheck/setupCheck";
 import { smoothTrack } from "@/lib/formcheck/smoothing";
@@ -16,7 +17,7 @@ import { overlap, selectLifter, type SubjectOptions } from "@/lib/formcheck/subj
 type Stage =
   | { kind: "idle" }
   | { kind: "running"; done: number; total: number; startedAt: number; secondsLeft: number | null }
-  | { kind: "done"; track: PoseTrackFile }
+  | { kind: "done"; track: PoseTrackFile; exerciseId: string }
   | { kind: "error"; message: string };
 
 type Source = "film" | "upload";
@@ -44,6 +45,7 @@ export default function FormCheckPage() {
   const [filming, setFilming] = useState(false);
   const profile = SETUP_PROFILES.find((p) => p.id === exerciseId) ?? SETUP_PROFILES[0];
   const abortRef = useRef<AbortController | null>(null);
+  const [seek, setSeek] = useState<{ t: number; key: number }>();
 
   const videoUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => {
@@ -57,6 +59,13 @@ export default function FormCheckPage() {
     [track, tap],
   );
   const smoothed = useMemo(() => smoothTrack(subject), [subject]);
+  // The lift is the one picked when the clip was analysed, so changing the picker later doesn't mislabel it.
+  const analysedAs = stage.kind === "done" ? stage.exerciseId : null;
+  const liftName = SETUP_PROFILES.find((p) => p.id === analysedAs)?.name ?? "this exercise";
+  const analysis = useMemo(
+    () => (track && analysedAs === "squat" ? analyzeSquat(smoothed, track.source.width / track.source.height) : null),
+    [track, analysedAs, smoothed],
+  );
   const trackedShare = subject.length ? subject.filter((f) => f.status === "ok").length / subject.length : 0;
   // Someone else in frame: two detections that aren't just the same person found twice.
   const crowded = track
@@ -83,7 +92,7 @@ export default function FormCheckPage() {
           );
         },
       });
-      setStage({ kind: "done", track: result });
+      setStage({ kind: "done", track: result, exerciseId });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") setStage({ kind: "idle" });
       else setStage({ kind: "error", message: error instanceof Error ? error.message : String(error) });
@@ -237,6 +246,7 @@ export default function FormCheckPage() {
           <PoseOverlayPlayer
             src={videoUrl}
             frames={smoothed}
+            seek={seek}
             onPick={
               picking
                 ? (pick) => {
@@ -257,6 +267,16 @@ export default function FormCheckPage() {
             )
           )}
 
+          {analysis ? (
+            <LiftReport analysis={analysis} onSeek={(t) => setSeek((s) => ({ t, key: (s?.key ?? 0) + 1 }))} />
+          ) : (
+            <p className="text-sm text-fg-3">
+              Scoring for {liftName === "Other" ? "this exercise" : liftName.toLowerCase()} isn&apos;t built yet:
+              squat is the first lift that gets scored. The skeleton above shows what the tracker saw.
+            </p>
+          )}
+
+          <span className={label}>Tracking</span>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:gap-3">
               <Stat
                 layout="label-first"
