@@ -32,6 +32,11 @@ Status: Phase 1 built, waiting on real test clips to sign it off. Last updated 2
   - Thresholds were calibrated on the real clips. Shoulder/hip spread relative to torso length is 0.07–0.19 (median) side-on and 0.67–1.40 facing the camera, so the cut-off is 0.5. "Raise the phone" uses hip height in the picture, which works because the horizon of an upright phone runs through the middle of the frame.
   - Tested in Chrome with a fake camera playing the clips: the side-on squat gets "Good spot" plus "raise the phone"; the front-on squat gets "Turn side-on"; recording and analysis work end to end.
   - Recordings made in Chrome are fragmented MP4, so `frameTimes.ts` now also reads frame times from moof/trun boxes. It also no longer shifts times to start at 0 when there's no edit list, matching Chrome and ffmpeg. Every test file matches `ffprobe` exactly.
+- **2026-12-20, squat scoring (Phase 2, first cut):**
+  - `reps.ts` finds reps from hip drop (in thigh lengths): a rep goes deeper than 0.5, starting and ending in a generous "standing" band (0.3), then is stretched to where the hips were really highest. `lifts/squat.ts` measures each frame from the side facing the camera and checks each rep; `scoring.ts` turns checks into a 0–100 score (weighted, half credit for "close", unmeasured checks left out) and ranks tips. `LiftReport.tsx` shows the set score, what to work on and each rep; tapping a rep jumps the video to its bottom.
+  - Scored: depth (thigh angle at the bottom; parallel or below is good, up to 10° above is close) 40, lockout 20, torso lean 20, control (time down ≥ 0.4 s) 10, depth consistency 10 (needs 3+ reps).
+  - Heels are shown as a rough estimate only, not scored: on the real clips the heel/toe points swing ±0.2 foot lengths while standing still (shoes, low phone).
+  - Real clips: IMG_1996 15 reps, set score 91 (around parallel); IMG_2004 14 reps, 77 (mostly 5–10° above parallel). Both match what the frames show.
 
 ## Goal
 
