@@ -3,6 +3,7 @@
 import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
 import { TrendChart } from "@/components/charts/TrendChart";
+import { FormProgress } from "@/components/progress/FormProgress";
 import { Card, EmptyState } from "@/components/ui/Card";
 import { Field, Select } from "@/components/ui/Input";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
@@ -137,6 +138,7 @@ export function LiftProgress() {
               </div>
             )}
           </div>
+          {exerciseId && <FormProgress exerciseId={exerciseId} />}
         </>
       )}
     </div>

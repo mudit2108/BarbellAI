@@ -1,12 +1,14 @@
 "use client";
 
 import clsx from "clsx";
+import Link from "next/link";
 import { Card, EmptyState } from "@/components/ui/Card";
 import { IconButton } from "@/components/ui/Button";
 import { SectionLabel } from "@/components/ui/PageHeader";
-import { CloseIcon, MicIcon } from "@/components/ui/icons";
+import { CloseIcon, MicIcon, VideoIcon } from "@/components/ui/icons";
 import { deleteSetEntry } from "@/lib/firestore/setEntries";
-import type { Exercise, RoutineExerciseSpec, SetEntry } from "@/lib/types";
+import { liftForExercise } from "@/lib/formcheck/lifts";
+import type { Exercise, FormCheck, RoutineExerciseSpec, SetEntry } from "@/lib/types";
 import { formatNumber, summariseVolume } from "@/lib/utils/format";
 
 interface ActiveSessionPanelProps {
@@ -14,9 +16,17 @@ interface ActiveSessionPanelProps {
   exercisesById: Map<string, Exercise>;
   /** Routine targets: adds "2 / 4 · target 4 × 8" headers and an "Up next" list. */
   targets?: RoutineExerciseSpec[];
+  /** Saved form checks for this session: a set with one shows its score. */
+  formChecks?: FormCheck[];
+  /** Adds a "Check form" link to sets of lifts that can be scored; says where to come back to. */
+  checkFormFrom?: "log" | "history";
 }
 
-export function ActiveSessionPanel({ sets, exercisesById, targets }: ActiveSessionPanelProps) {
+const scoreTone = (score: number | null) =>
+  score === null ? "border-line text-muted" : score >= 85 ? "border-accent-line text-accent-bright" : score >= 65 ? "border-amber/50 text-amber" : "border-pink/50 text-pink";
+
+export function ActiveSessionPanel({ sets, exercisesById, targets, formChecks, checkFormFrom }: ActiveSessionPanelProps) {
+  const checkBySet = new Map((formChecks ?? []).filter((c) => c.setEntryId).map((c) => [c.setEntryId as string, c]));
   const grouped = new Map<string, SetEntry[]>();
   for (const set of sets) {
     const list = grouped.get(set.exerciseId) ?? [];
@@ -68,6 +78,31 @@ export function ActiveSessionPanel({ sets, exercisesById, targets }: ActiveSessi
                   <span className="flex-1 text-[15px] font-medium">
                     {formatNumber(set.weight)} {set.unit} × {set.reps}
                   </span>
+                  {checkFormFrom && checkBySet.has(set.id) ? (
+                    <Link
+                      href={`/form-check/${checkBySet.get(set.id)!.id}`}
+                      title="Form check score"
+                      aria-label={`Form check for set ${set.setNumber}`}
+                      className={clsx(
+                        "flex h-7 min-w-9 items-center justify-center rounded-full border px-2 text-xs font-semibold",
+                        scoreTone(checkBySet.get(set.id)!.score),
+                      )}
+                    >
+                      {checkBySet.get(set.id)!.score ?? "–"}
+                    </Link>
+                  ) : (
+                    checkFormFrom &&
+                    liftForExercise(exercisesById.get(set.exerciseId)) && (
+                      <Link
+                        href={`/form-check?${new URLSearchParams({ exercise: set.exerciseId, session: set.sessionId, set: set.id, from: checkFormFrom })}`}
+                        title="Check form"
+                        aria-label={`Check form for set ${set.setNumber}`}
+                        className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:text-accent-bright"
+                      >
+                        <VideoIcon size={17} />
+                      </Link>
+                    )
+                  )}
                   {set.source === "voice" && (
                     <span
                       className="flex items-center text-muted"

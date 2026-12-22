@@ -7,8 +7,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Stat } from "@/components/ui/Stat";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
+import { getFormChecksForSession } from "@/lib/firestore/formChecks";
 import { getSetsForSession } from "@/lib/firestore/setEntries";
-import type { Exercise, SetEntry } from "@/lib/types";
+import type { Exercise, FormCheck, SetEntry } from "@/lib/types";
 import { formatCompact, formatShortDate, formatTime, summariseVolume } from "@/lib/utils/format";
 
 export default function SessionDetailPage() {
@@ -16,17 +17,20 @@ export default function SessionDetailPage() {
   const params = useParams<{ sessionId: string }>();
   const [sets, setSets] = useState<SetEntry[]>([]);
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [formChecks, setFormChecks] = useState<FormCheck[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const [sessionSets, userExercises] = await Promise.all([
+      const [sessionSets, userExercises, checks] = await Promise.all([
         getSetsForSession(user.uid, params.sessionId),
         getExercisesForUser(user.uid),
+        getFormChecksForSession(user.uid, params.sessionId).catch(() => []),
       ]);
       setSets(sessionSets);
       setExercises(userExercises);
+      setFormChecks(checks);
       setLoading(false);
     })();
   }, [user, params.sessionId]);
@@ -56,7 +60,7 @@ export default function SessionDetailPage() {
           label={`${volume?.unit ? `${volume.unit} ` : ""}volume`}
         />
       </div>
-      <ActiveSessionPanel sets={sets} exercisesById={exercisesById} />
+      <ActiveSessionPanel sets={sets} exercisesById={exercisesById} formChecks={formChecks} checkFormFrom="history" />
     </div>
   );
 }

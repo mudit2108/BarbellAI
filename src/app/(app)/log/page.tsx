@@ -15,9 +15,10 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getRoutineById, getRoutinesForUser } from "@/lib/firestore/routines";
 import { seedDefaultExercisesIfNeeded } from "@/lib/firestore/seedExercises";
+import { getFormChecksForSession } from "@/lib/firestore/formChecks";
 import { subscribeToSessionSets } from "@/lib/firestore/setEntries";
 import { endSession, getActiveSession, startSession } from "@/lib/firestore/workoutSessions";
-import type { Exercise, RoutineExerciseSpec, RoutineTemplate, SetEntry, WorkoutSession } from "@/lib/types";
+import type { Exercise, FormCheck, RoutineExerciseSpec, RoutineTemplate, SetEntry, WorkoutSession } from "@/lib/types";
 import { formatShortDate, formatTime } from "@/lib/utils/format";
 import { getDefaultUnit } from "@/lib/utils/preferences";
 import type { ParsedSetCommand } from "@/lib/voice/parser";
@@ -29,6 +30,7 @@ export default function LogWorkoutPage() {
   const [session, setSession] = useState<WorkoutSession | null | undefined>(undefined);
   const [activeRoutine, setActiveRoutine] = useState<RoutineTemplate | null>(null);
   const [sets, setSets] = useState<SetEntry[]>([]);
+  const [formChecks, setFormChecks] = useState<FormCheck[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [voiceResult, setVoiceResult] = useState<{ parsed: ParsedSetCommand; rawTranscript: string } | null>(
     null,
@@ -55,9 +57,12 @@ export default function LogWorkoutPage() {
   useEffect(() => {
     if (!session || !user) return undefined;
     const unsubscribe = subscribeToSessionSets(user.uid, session.id, setSets);
+    // Checks saved for this workout's sets (from the form check page, which remounts this one on return).
+    getFormChecksForSession(user.uid, session.id).then(setFormChecks, () => {});
     return () => {
       unsubscribe();
       setSets([]);
+      setFormChecks([]);
     };
   }, [session, user]);
 
@@ -163,7 +168,13 @@ export default function LogWorkoutPage() {
 
       <div className="flex flex-col gap-3.5 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
         <div className="flex flex-col gap-3.5 lg:gap-4">
-          <ActiveSessionPanel sets={sets} exercisesById={exercisesById} targets={targets} />
+          <ActiveSessionPanel
+            sets={sets}
+            exercisesById={exercisesById}
+            targets={targets}
+            formChecks={formChecks}
+            checkFormFrom="log"
+          />
 
           {/* Mobile: manual entry is tucked behind a button. */}
           <div className="lg:hidden">
