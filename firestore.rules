@@ -33,6 +33,11 @@ service cloud.firestore {
       allow create: if isOwnerOnCreate("userId");
     }
 
+    match /formChecks/{id} {
+      allow read, update, delete: if isOwner("ownerId");
+      allow create: if isOwnerOnCreate("ownerId");
+    }
+
     match /routines/{id} {
       allow read, update, delete: if isOwner("userId");
       allow create: if isOwnerOnCreate("userId");

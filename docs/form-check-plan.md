@@ -1,6 +1,6 @@
 # Plan: video form check
 
-Status: Phase 1 built, waiting on real test clips to sign it off. Last updated 2026-12-17.
+Status: Phases 0–5 built. Squat checked on real clips; overhead press and bar tracking only on synthetic data so far (no press or barbell clips yet). Last updated 2026-12-22.
 
 ### Progress log
 - **2026-12-17, Phase 0:**
@@ -37,6 +37,14 @@ Status: Phase 1 built, waiting on real test clips to sign it off. Last updated 2
   - Scored: depth (thigh angle at the bottom; parallel or below is good, up to 10° above is close) 40, lockout 20, torso lean 20, control (time down ≥ 0.4 s) 10, depth consistency 10 (needs 3+ reps).
   - Heels are shown as a rough estimate only, not scored: on the real clips the heel/toe points swing ±0.2 foot lengths while standing still (shoes, low phone).
   - Real clips: IMG_1996 15 reps, set score 91 (around parallel); IMG_2004 14 reps, 77 (mostly 5–10° above parallel). Both match what the frames show.
+- **2026-12-22, Phases 2–5 finished:**
+  - `body.ts`: Settings → Body measurements (height, plus optional measured segments, saved in `users/{uid}`). Pixels per cm is the median over segments of each segment's longer readings (a segment can only look shorter than it is). Without a height, distances are % of height and speeds heights/s.
+  - `motion.ts`: vertical speed from real frame times, a phase for every frame, speed drop over the set, and a tracking-quality gate. A clip with the lifter tracked in under 60% of frames, or side-on in under 60%, gets no score: the report says why. This catches IMG_2001 (front-on squat, which used to score 94) and the pull-up clips.
+  - Squat: torso lean is now judged against the lean the hip position needs (`asin(hips behind midfoot / torso)`), so sitting back isn't punished. On the real clips good reps had 12–19° extra, so ok ≤ 20°, close ≤ 30°. Knee travel past toes, heel lift, peak speed and speed drop are shown, not scored. Real clips with height 175 cm: IMG_1996 91, IMG_2004 76, peak hip speed about 1 m/s.
+  - `lifts/overheadPress.ts`: reps from the hands rising off the rack; checks lockout, arms vertical, bar over midfoot, lean back, rack forearm, lowering time and dip. A leg dip is recognised as a push press (level `variant`, full credit). Tested on synthetic poses only.
+  - `barTracker.ts`: the user taps the plate; a 25 px patch is followed by normalised cross-correlation against both the first and the last good patch, one frame at a time. On a synthetic plate moved over a real clip in Chrome: found in 100% of frames, median error about 1 px at 540 px wide, about 40 s for a 40 s clip. The plate-diameter scale check isn't done.
+  - UI: `OverlayPlayer` (skeleton, angle markers graded by phase, fading bar path), `FormPanel` (score, rep boxes, phase, live speed, height chart with a cursor; it's a small SVG chart rather than Recharts, so the cursor can move about 15 times a second cheaply), `RepReport` (check-by-rep table, "Next session: work on"). Filming tips appear before upload.
+  - Saving: `formChecks` collection (rules and indexes added), "Check form" on squat/press sets in Log and History (a score badge once saved), `/form-check/[checkId]`, and score and peak-speed trends on Progress. A standalone check is filed under the user's matching exercise.
 
 ## Goal
 

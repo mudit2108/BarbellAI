@@ -1,18 +1,31 @@
 "use client";
 
-// Form check: film or upload a clip, follow the lifter, show the tracked skeleton and, for lifts
-// that have scoring (squat so far), score each rep. A clip's pose data can be saved as JSON for tests.
-import { useEffect, useMemo, useRef, useState } from "react";
+// Form check: film or upload a clip, follow the lifter, score each rep for lifts that have rules
+// (squat, overhead press), show the result over the video, and save the numbers, linked to a
+// logged set when opened from one (?exercise=…&session=…&set=…). The video never leaves the device.
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraSetup } from "@/components/formcheck/CameraSetup";
-import { LiftReport } from "@/components/formcheck/LiftReport";
-import { PoseOverlayPlayer } from "@/components/formcheck/PoseOverlayPlayer";
+import { FormPanel } from "@/components/formcheck/FormPanel";
+import { OverlayPlayer } from "@/components/formcheck/OverlayPlayer";
+import { RepReport, type ReportData } from "@/components/formcheck/RepReport";
 import { Button, Card, PageHeader, Segmented, ShieldIcon, Stat } from "@/components/ui";
+import { useAuth } from "@/lib/auth/AuthProvider";
+import { getExercisesForUser } from "@/lib/firestore/exercises";
+import { saveFormCheck, toFormCheck, updateFormCheck } from "@/lib/firestore/formChecks";
+import { getBodyMeasurements } from "@/lib/firestore/userProfile";
 import { analyzeVideo, type PoseTrackFile } from "@/lib/formcheck/analyze";
-import { analyzeSquat } from "@/lib/formcheck/lifts/squat";
+import { trackBarInVideo } from "@/lib/formcheck/barTracker";
+import type { BodyMeasurements } from "@/lib/formcheck/body";
+import { liftById, liftForExercise } from "@/lib/formcheck/lifts";
+import type { BarPath } from "@/lib/formcheck/lifts/types";
 import type { PoseModel } from "@/lib/formcheck/poseMessages";
+import { setScore } from "@/lib/formcheck/scoring";
 import { SETUP_PROFILES } from "@/lib/formcheck/setupCheck";
 import { smoothTrack } from "@/lib/formcheck/smoothing";
 import { overlap, selectLifter, type SubjectOptions } from "@/lib/formcheck/subject";
+import type { Exercise } from "@/lib/types";
 
 type Stage =
   | { kind: "idle" }
@@ -21,6 +34,9 @@ type Stage =
   | { kind: "error"; message: string };
 
 type Source = "film" | "upload";
+type BarStage = { kind: "none" } | { kind: "picking" } | { kind: "tracking"; done: number; total: number } | { kind: "error"; message: string };
+/** `of` is the analysis that was saved: when the result changes (e.g. bar tracking added), the copy is out of date. */
+type SaveState = { kind: "unsaved" } | { kind: "saving" } | { kind: "saved"; id: string; of: object } | { kind: "error"; message: string };
 
 /** iOS only reports phone tilt after asking, and only from a tap. Other browsers just report it. */
 async function askForTilt() {
@@ -30,22 +46,61 @@ async function askForTilt() {
 
 const label = "text-[13px] font-semibold tracking-[0.8px] text-muted uppercase";
 
+const FILMING_TIPS = [
+  "Side-on to the camera, so it sees you from the side.",
+  "Your whole body in frame, with room above your head for the bar.",
+  "Phone at about hip height, propped up and still (not hand-held).",
+  "Good light, and nobody walking between you and the phone.",
+];
+
 function formatSeconds(s: number) {
   return s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
 
 export default function FormCheckPage() {
+  return (
+    // useSearchParams needs a Suspense boundary for production builds.
+    <Suspense fallback={<p className="py-6 text-sm text-muted">Loading…</p>}>
+      <FormCheck />
+    </Suspense>
+  );
+}
+
+function FormCheck() {
+  const { user } = useAuth();
+  const params = useSearchParams();
+  const linkedExerciseId = params.get("exercise");
+  const sessionId = params.get("session");
+  const setEntryId = params.get("set");
+  const backHref = sessionId ? (params.get("from") === "history" ? `/history/${sessionId}` : "/log") : null;
+
   const [file, setFile] = useState<File | null>(null);
   const [model, setModel] = useState<PoseModel>("full");
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [tap, setTap] = useState<SubjectOptions["tap"]>();
-  const [picking, setPicking] = useState(false);
+  const [pickingLifter, setPickingLifter] = useState(false);
   const [source, setSource] = useState<Source>("film");
-  const [exerciseId, setExerciseId] = useState("squat");
+  const [pickedId, setExerciseId] = useState("squat");
   const [filming, setFilming] = useState(false);
-  const profile = SETUP_PROFILES.find((p) => p.id === exerciseId) ?? SETUP_PROFILES[0];
-  const abortRef = useRef<AbortController | null>(null);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [body, setBody] = useState<BodyMeasurements | undefined>();
+  const [bar, setBar] = useState<BarPath | null>(null);
+  const [barStage, setBarStage] = useState<BarStage>({ kind: "none" });
+  const [save, setSave] = useState<SaveState>({ kind: "unsaved" });
+  const [time, setTime] = useState(0);
   const [seek, setSeek] = useState<{ t: number; key: number }>();
+  const abortRef = useRef<AbortController | null>(null);
+
+  const linkedExercise = exercises.find((e) => e.id === linkedExerciseId) ?? null;
+  // Opened from a logged set: the lift profile comes from that exercise; otherwise from the picker.
+  const exerciseId = linkedExercise ? (liftForExercise(linkedExercise) ?? "other") : pickedId;
+  const profile = SETUP_PROFILES.find((p) => p.id === exerciseId) ?? SETUP_PROFILES[0];
+
+  useEffect(() => {
+    if (!user) return;
+    getExercisesForUser(user.uid).then(setExercises, () => {});
+    getBodyMeasurements(user.uid).then(setBody, () => {});
+  }, [user]);
 
   const videoUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => {
@@ -54,18 +109,24 @@ export default function FormCheckPage() {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const track = stage.kind === "done" ? stage.track : null;
-  const subject = useMemo(
-    () => (track ? selectLifter(track.frames, { aspect: track.source.width / track.source.height, tap }) : []),
-    [track, tap],
-  );
+  const aspect = track ? track.source.width / track.source.height : 1;
+  const subject = useMemo(() => (track ? selectLifter(track.frames, { aspect, tap }) : []), [track, aspect, tap]);
   const smoothed = useMemo(() => smoothTrack(subject), [subject]);
   // The lift is the one picked when the clip was analysed, so changing the picker later doesn't mislabel it.
   const analysedAs = stage.kind === "done" ? stage.exerciseId : null;
+  const lift = liftById(analysedAs);
   const liftName = SETUP_PROFILES.find((p) => p.id === analysedAs)?.name ?? "this exercise";
   const analysis = useMemo(
-    () => (track && analysedAs === "squat" ? analyzeSquat(smoothed, track.source.width / track.source.height) : null),
-    [track, analysedAs, smoothed],
+    () => (track && lift ? lift.analyze(smoothed, aspect, { body, bar: bar ?? undefined }) : null),
+    [track, lift, smoothed, aspect, body, bar],
   );
+  const markers = useMemo(() => (lift && analysis ? lift.markers(analysis.side) : undefined), [lift, analysis]);
+  const report: ReportData | null = useMemo(
+    () => (analysis ? { ...analysis, score: setScore(analysis.reps) } : null),
+    [analysis],
+  );
+  const stale = save.kind === "saved" && save.of !== analysis;
+
   const trackedShare = subject.length ? subject.filter((f) => f.status === "ok").length / subject.length : 0;
   // Someone else in frame: two detections that aren't just the same person found twice.
   const crowded = track
@@ -78,6 +139,9 @@ export default function FormCheckPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     setTap(undefined);
+    setBar(null);
+    setBarStage({ kind: "none" });
+    setSave({ kind: "unsaved" });
     setStage({ kind: "running", done: 0, total: 0, startedAt: performance.now(), secondsLeft: null });
     try {
       const result = await analyzeVideo(clip, {
@@ -99,6 +163,65 @@ export default function FormCheckPage() {
     }
   };
 
+  const trackBar = async (pick: { t: number; x: number; y: number }) => {
+    if (!videoUrl) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setBarStage({ kind: "tracking", done: 0, total: smoothed.length });
+    try {
+      const path = await trackBarInVideo(
+        videoUrl,
+        smoothed.map((f) => f.t),
+        pick,
+        { signal: controller.signal, onProgress: (done, total) => setBarStage({ kind: "tracking", done, total }) },
+      );
+      const found = path.filter(Boolean).length / Math.max(1, path.length);
+      if (found < 0.5) {
+        setBarStage({
+          kind: "error",
+          message: `The bar was only followed in ${Math.round(found * 100)}% of frames. Try tapping a clear, high-contrast spot such as the centre of the plate.`,
+        });
+        return;
+      }
+      setBar(path);
+      setBarStage({ kind: "none" });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") setBarStage({ kind: "none" });
+      else setBarStage({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  const handleSave = async () => {
+    if (!user || !analysis || !track) return;
+    // A standalone check is filed under the user's matching exercise, so it shows up in Progress.
+    const exercise = linkedExercise ?? exercises.find((e) => liftForExercise(e) === analysis.lift) ?? null;
+    const doc = toFormCheck(
+      analysis,
+      track,
+      {
+        ownerId: user.uid,
+        exerciseId: exercise?.id ?? null,
+        liftId: analysis.lift,
+        sessionId: linkedExercise ? sessionId : null,
+        setEntryId: linkedExercise ? setEntryId : null,
+      },
+      profile.view,
+    );
+    const previous = save.kind === "saved" ? save.id : null;
+    setSave({ kind: "saving" });
+    try {
+      if (previous) {
+        await updateFormCheck(previous, doc);
+        setSave({ kind: "saved", id: previous, of: analysis });
+      } else {
+        setSave({ kind: "saved", id: await saveFormCheck(doc), of: analysis });
+      }
+    } catch (error) {
+      setSave({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   const download = () => {
     if (!track) return;
     const blob = new Blob([JSON.stringify(track)], { type: "application/json" });
@@ -109,12 +232,16 @@ export default function FormCheckPage() {
     URL.revokeObjectURL(a.href);
   };
 
+  const onSeek = useCallback((t: number) => setSeek((s) => ({ t, key: (s?.key ?? 0) + 1 })), []);
   const running = stage.kind === "running";
+  const barBusy = barStage.kind === "tracking";
+  const picking = pickingLifter || barStage.kind === "picking";
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader
-        title="Form check"
+        title={linkedExercise ? `Form check · ${linkedExercise.name}` : "Form check"}
+        back={backHref ? { href: backHref, label: "Back to workout" } : undefined}
         subtitle={
           <span className="inline-flex items-center gap-1.5">
             <ShieldIcon size={14} /> Analysed on this device. Your video is never uploaded.
@@ -133,7 +260,7 @@ export default function FormCheckPage() {
           }}
         />
       ) : (
-        <Card className="flex flex-col gap-4">
+        <Card className="flex max-w-3xl flex-col gap-4">
           <Segmented
             label="Video source"
             value={source}
@@ -146,30 +273,47 @@ export default function FormCheckPage() {
 
           <div className="flex flex-col gap-2">
             <span className={label}>Exercise</span>
-            <Segmented
-              label="Exercise"
-              variant="chips"
-              value={exerciseId}
-              onChange={setExerciseId}
-              options={SETUP_PROFILES.map((p) => ({ value: p.id, label: p.name }))}
-            />
+            {linkedExercise ? (
+              <p className="text-sm text-fg-2">
+                {linkedExercise.name}
+                {liftById(exerciseId) ? "" : " (tracked, but scoring for it isn't built yet)"}
+              </p>
+            ) : (
+              <Segmented
+                label="Exercise"
+                variant="chips"
+                value={exerciseId}
+                onChange={setExerciseId}
+                options={SETUP_PROFILES.map((p) => ({ value: p.id, label: p.name }))}
+              />
+            )}
             <p className="text-sm text-muted">{profile.tip}</p>
           </div>
 
           {source === "upload" && (
-            <label className="block">
-              <span className={label}>Video</span>
-              <input
-                type="file"
-                accept="video/*"
-                disabled={running}
-                onChange={(e) => {
-                  setFile(e.target.files?.[0] ?? null);
-                  setStage({ kind: "idle" });
-                }}
-                className="mt-2 block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-line-strong file:bg-surface-raised file:px-4 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-line"
-              />
-            </label>
+            <>
+              <div className="rounded-field border border-line bg-canvas p-3">
+                <span className={label}>Before you film</span>
+                <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-5 text-sm text-fg-3">
+                  {FILMING_TIPS.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
+              <label className="block">
+                <span className={label}>Video</span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  disabled={running}
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0] ?? null);
+                    setStage({ kind: "idle" });
+                  }}
+                  className="mt-2 block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-line-strong file:bg-surface-raised file:px-4 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-line"
+                />
+              </label>
+            </>
           )}
 
           <div className="flex flex-col gap-2">
@@ -190,6 +334,12 @@ export default function FormCheckPage() {
             <p className="text-sm text-fg-3">
               The camera checks your spot live and tells you what to fix: distance, angle, phone height and light.
               When it&apos;s good, it counts down and records. Prop the phone up first.
+            </p>
+          )}
+          {!body?.heightCm && (
+            <p className="text-sm text-muted">
+              Add your height in <Link href="/settings" className="text-accent-bright underline">Settings</Link> to see
+              distances in cm and speeds in m/s.
             </p>
           )}
 
@@ -221,7 +371,7 @@ export default function FormCheckPage() {
       )}
 
       {stage.kind === "running" && (
-        <section className="space-y-2" aria-live="polite">
+        <section className="max-w-3xl space-y-2" aria-live="polite">
           <div className="h-2 overflow-hidden rounded-full bg-surface-raised">
             <div
               className="h-full bg-accent transition-[width]"
@@ -236,70 +386,150 @@ export default function FormCheckPage() {
       )}
 
       {stage.kind === "error" && (
-        <p className="rounded-field border border-pink/40 bg-pink-soft p-3 text-sm text-pink">
-          {stage.message}
-        </p>
+        <p className="rounded-field border border-pink/40 bg-pink-soft p-3 text-sm text-pink">{stage.message}</p>
       )}
 
       {track && videoUrl && (
-        <section className="flex flex-col gap-3">
-          <PoseOverlayPlayer
-            src={videoUrl}
-            frames={smoothed}
-            seek={seek}
-            onPick={
-              picking
-                ? (pick) => {
-                    setTap(pick);
-                    setPicking(false);
-                  }
-                : undefined
-            }
-          />
+        <section className="flex flex-col gap-4">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start">
+            <div className="flex flex-col gap-2">
+              <OverlayPlayer
+                src={videoUrl}
+                frames={smoothed}
+                phases={analysis?.series.phase}
+                markers={markers}
+                bar={bar}
+                seek={seek}
+                onTime={setTime}
+                onPick={
+                  pickingLifter
+                    ? (pick) => {
+                        setTap(pick);
+                        setPickingLifter(false);
+                      }
+                    : barStage.kind === "picking"
+                      ? (pick) => void trackBar(pick)
+                      : undefined
+                }
+              />
+              {picking ? (
+                <p className="text-sm text-amber">
+                  {pickingLifter
+                    ? "Pause on a frame and tap the lifter."
+                    : "Pause on a frame where the bar is clear and tap the centre of the plate."}{" "}
+                  <button
+                    type="button"
+                    className="text-muted underline"
+                    onClick={() => {
+                      setPickingLifter(false);
+                      setBarStage({ kind: "none" });
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {crowded && (
+                    <button type="button" onClick={() => setPickingLifter(true)} className="text-accent-bright underline">
+                      Tracking the wrong person? Tap the lifter
+                    </button>
+                  )}
+                  {lift?.usesBar && !barBusy && (
+                    <button
+                      type="button"
+                      onClick={() => setBarStage({ kind: "picking" })}
+                      className="text-accent-bright underline"
+                    >
+                      {bar ? "Re-track the bar" : "Using a barbell? Tap the plate to track the bar"}
+                    </button>
+                  )}
+                  {bar && !barBusy && (
+                    <button type="button" onClick={() => setBar(null)} className="text-muted underline">
+                      Stop tracking the bar
+                    </button>
+                  )}
+                </div>
+              )}
+              {barStage.kind === "tracking" && (
+                <p className="text-sm text-muted" aria-live="polite">
+                  Following the bar… frame {barStage.done} of {barStage.total}{" "}
+                  <button type="button" className="underline" onClick={() => abortRef.current?.abort()}>
+                    Cancel
+                  </button>
+                </p>
+              )}
+              {barStage.kind === "error" && <p className="text-sm text-pink">{barStage.message}</p>}
+            </div>
 
-          {picking ? (
-            <p className="text-sm text-amber">Pause on a frame and tap the lifter.</p>
-          ) : (
-            crowded && (
-              <button type="button" onClick={() => setPicking(true)} className="self-start text-sm text-accent-bright underline">
-                Tracking the wrong person? Tap the lifter
-              </button>
-            )
-          )}
+            {analysis && lift ? (
+              <FormPanel analysis={analysis} lift={lift} time={time} onSeek={onSeek} />
+            ) : (
+              <Card className="text-sm text-fg-3">
+                Scoring for {liftName === "Other" ? "this exercise" : liftName.toLowerCase()} isn&apos;t built yet: squat
+                and overhead press are scored so far. The skeleton shows what the tracker saw.
+              </Card>
+            )}
+          </div>
 
-          {analysis ? (
-            <LiftReport analysis={analysis} onSeek={(t) => setSeek((s) => ({ t, key: (s?.key ?? 0) + 1 }))} />
-          ) : (
-            <p className="text-sm text-fg-3">
-              Scoring for {liftName === "Other" ? "this exercise" : liftName.toLowerCase()} isn&apos;t built yet:
-              squat is the first lift that gets scored. The skeleton above shows what the tracker saw.
-            </p>
+          {report && <RepReport data={report} onSeek={onSeek} />}
+
+          {analysis && user && (
+            <Card className="flex flex-wrap items-center gap-3">
+              <Button
+                pill
+                onClick={handleSave}
+                disabled={save.kind === "saving" || (save.kind === "saved" && !stale)}
+              >
+                {save.kind === "saving"
+                  ? "Saving…"
+                  : save.kind === "saved"
+                    ? stale
+                      ? "Update saved check"
+                      : "Saved"
+                    : linkedExercise
+                      ? `Save to this ${linkedExercise.name.toLowerCase()} set`
+                      : "Save result"}
+              </Button>
+              {save.kind === "saved" && (
+                <Link href={`/form-check/${save.id}`} className="text-sm text-accent-bright underline">
+                  View saved check
+                </Link>
+              )}
+              {save.kind === "saved" && backHref && (
+                <Link href={backHref} className="text-sm text-accent-bright underline">
+                  Back to workout
+                </Link>
+              )}
+              {save.kind === "error" && <span className="text-sm text-pink">Couldn&apos;t save: {save.message}</span>}
+              <span className="w-full text-xs text-muted">Only the numbers are saved, never the video.</span>
+            </Card>
           )}
 
           <span className={label}>Tracking</span>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:gap-3">
-              <Stat
-                layout="label-first"
-                label="Lifter tracked"
-                value={Math.round(trackedShare * 100)}
-                unit="%"
-                tone={trackedShare >= 0.8 ? "accent" : "default"}
-                hint="of frames"
-              />
-              <Stat layout="label-first" label="Frames" value={track.frames.length} hint={`at ${track.source.fps} fps`} />
-              <Stat layout="label-first" label="Speed" value={track.msPerFrame} unit="ms" hint={`per frame, ${track.delegate}`} />
-              <Stat
-                layout="label-first"
-                label="Timing"
-                value={track.source.timing === "container" ? "Exact" : "Est."}
-                hint={track.source.timing === "container" ? "from the file" : "file unreadable"}
-              />
+            <Stat
+              layout="label-first"
+              label="Lifter tracked"
+              value={Math.round(trackedShare * 100)}
+              unit="%"
+              tone={trackedShare >= 0.8 ? "accent" : "default"}
+              hint="of frames"
+            />
+            <Stat layout="label-first" label="Frames" value={track.frames.length} hint={`at ${track.source.fps} fps`} />
+            <Stat layout="label-first" label="Speed" value={track.msPerFrame} unit="ms" hint={`per frame, ${track.delegate}`} />
+            <Stat
+              layout="label-first"
+              label="Timing"
+              value={track.source.timing === "container" ? "Exact" : "Est."}
+              hint={track.source.timing === "container" ? "from the file" : "file unreadable"}
+            />
           </div>
 
           {trackedShare < 0.8 && (
             <p className="text-sm text-amber">
-              The lifter was hard to follow in parts of this clip (faded skeleton). Filming side-on with
-              the whole body in frame usually fixes this.
+              The lifter was hard to follow in parts of this clip (faded skeleton). Filming side-on with the whole body
+              in frame usually fixes this.
             </p>
           )}
 

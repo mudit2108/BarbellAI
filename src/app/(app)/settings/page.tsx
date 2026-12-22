@@ -2,6 +2,7 @@
 
 import { signOut } from "firebase/auth";
 import { useEffect, useState } from "react";
+import { BodyMeasurementsForm } from "@/components/settings/BodyMeasurementsForm";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field, Input } from "@/components/ui/Input";
@@ -106,6 +107,11 @@ export default function SettingsPage() {
           />
         </section>
       </div>
+
+      <section className="flex flex-col gap-2 lg:max-w-[calc(50%-12px)]">
+        <SectionLabel>Body measurements</SectionLabel>
+        <BodyMeasurementsForm uid={user.uid} />
+      </section>
 
       <section className="flex flex-col gap-2">
         <SectionLabel>Exercises &amp; voice aliases</SectionLabel>

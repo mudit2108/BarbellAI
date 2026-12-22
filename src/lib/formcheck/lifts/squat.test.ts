@@ -84,4 +84,31 @@ describe("analyzeSquat", () => {
   it("doesn't judge consistency with fewer than 3 reps", () => {
     expect(check(analyzeSquat(set(2, 5), 1), 0, "consistency").level).toBe("unknown");
   });
+
+  it("doesn't fault lean that the hip position needs, only the extra", () => {
+    const a = analyzeSquat(set(3, 5, 1, 40), 1);
+    expect(a.reps[0].metrics.torsoExtraDeg).toBeLessThan(20);
+    expect(check(a, 0, "torso").level).toBe("ok");
+  });
+
+  it("refuses to judge a clip filmed from the front", () => {
+    const frames = set(3, 5).map((f) => {
+      const points = f.points.slice();
+      // Shoulders and hips spread wide: the camera sees the lifter face-on.
+      points[12] = { ...points[11]!, x: points[11]!.x + 0.25 };
+      points[24] = { ...points[23]!, x: points[23]!.x + 0.25 };
+      return { ...f, points };
+    });
+    const a = analyzeSquat(frames, 1);
+    expect(a.quality.usable).toBe(false);
+    expect(a.quality.problems[0]).toMatch(/side-on/);
+  });
+
+  it("reports cm and m/s once the height is known, relative units without", () => {
+    expect(analyzeSquat(set(2, 5), 1).units).toBe("relative");
+    const a = analyzeSquat(set(2, 5), 1, { body: { heightCm: 175 } });
+    expect(a.units).toBe("cm");
+    expect(a.reps[0].peakSpeed).toBeGreaterThan(0);
+    expect(a.series.phase).toContain("bottom");
+  });
 });

@@ -2,6 +2,7 @@ import type { FirestoreDataConverter, QueryDocumentSnapshot } from "firebase/fir
 import type {
   BodyMetricEntry,
   Exercise,
+  FormCheck,
   RoutineTemplate,
   SetEntry,
   WorkoutSession,
@@ -25,3 +26,4 @@ export const workoutSessionConverter = makeConverter<WorkoutSession>();
 export const setEntryConverter = makeConverter<SetEntry>();
 export const bodyMetricConverter = makeConverter<BodyMetricEntry>();
 export const routineConverter = makeConverter<RoutineTemplate>();
+export const formCheckConverter = makeConverter<FormCheck>();
