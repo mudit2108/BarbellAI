@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import type { ComponentProps } from "react";
+import { Spinner } from "./Spinner";
 
 export type ButtonVariant = "primary" | "secondary" | "soft" | "ghost" | "dashed" | "light" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -53,20 +54,37 @@ export function buttonClasses({
   );
 }
 
-export type ButtonProps = ComponentProps<"button"> & Omit<ButtonStyleOptions, "className">;
+export type ButtonProps = ComponentProps<"button"> &
+  Omit<ButtonStyleOptions, "className"> & {
+    /** Shows a spinner and disables the button while an action runs. */
+    loading?: boolean;
+  };
 
-export function Button({ variant, size, pill, block, className, type = "button", ...rest }: ButtonProps) {
-  return <button type={type} className={buttonClasses({ variant, size, pill, block, className })} {...rest} />;
+export function Button({ variant, size, pill, block, className, type = "button", loading, disabled, children, ...rest }: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={buttonClasses({ variant, size, pill, block, className })}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...rest}
+    >
+      {loading && <Spinner size={size === "sm" ? 14 : 16} />}
+      {children}
+    </button>
+  );
 }
 
 export type IconButtonProps = ComponentProps<"button"> & {
+  /** Swaps the icon for a spinner and disables the button. */
+  loading?: boolean;
   /** Accessible name; icon buttons have no visible text. */
   label: string;
   /** "outline" draws a border (per-row actions); "plain" is borderless. */
   appearance?: "outline" | "plain";
 };
 
-export function IconButton({ label, appearance = "plain", className, type = "button", ...rest }: IconButtonProps) {
+export function IconButton({ label, appearance = "plain", className, type = "button", loading, disabled, children, ...rest }: IconButtonProps) {
   return (
     <button
       type={type}
@@ -79,7 +97,11 @@ export function IconButton({ label, appearance = "plain", className, type = "but
         appearance === "outline" && "border border-line-strong",
         className,
       )}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...rest}
-    />
+    >
+      {loading ? <Spinner size={16} /> : children}
+    </button>
   );
 }

@@ -2,6 +2,7 @@
 
 import clsx from "clsx";
 import Link from "next/link";
+import { useState } from "react";
 import { Card, EmptyState } from "@/components/ui/Card";
 import { IconButton } from "@/components/ui/Button";
 import { SectionLabel } from "@/components/ui/PageHeader";
@@ -20,12 +21,28 @@ interface ActiveSessionPanelProps {
   formChecks?: FormCheck[];
   /** Adds a "Check form" link to sets of lifts that can be scored; says where to come back to. */
   checkFormFrom?: "log" | "history";
+  /** Called after a set is deleted, for pages that load sets once instead of subscribing. */
+  onSetDeleted?: (setId: string) => void;
 }
 
 const scoreTone = (score: number | null) =>
   score === null ? "border-line text-muted" : score >= 85 ? "border-accent-line text-accent-bright" : score >= 65 ? "border-amber/50 text-amber" : "border-pink/50 text-pink";
 
-export function ActiveSessionPanel({ sets, exercisesById, targets, formChecks, checkFormFrom }: ActiveSessionPanelProps) {
+export function ActiveSessionPanel({ sets, exercisesById, targets, formChecks, checkFormFrom, onSetDeleted }: ActiveSessionPanelProps) {
+  const [deleting, setDeleting] = useState<Set<string>>(new Set());
+  async function handleDelete(setId: string) {
+    setDeleting((prev) => new Set(prev).add(setId));
+    try {
+      await deleteSetEntry(setId);
+      onSetDeleted?.(setId);
+    } finally {
+      setDeleting((prev) => {
+        const next = new Set(prev);
+        next.delete(setId);
+        return next;
+      });
+    }
+  }
   const checkBySet = new Map((formChecks ?? []).filter((c) => c.setEntryId).map((c) => [c.setEntryId as string, c]));
   const grouped = new Map<string, SetEntry[]>();
   for (const set of sets) {
@@ -115,7 +132,8 @@ export function ActiveSessionPanel({ sets, exercisesById, targets, formChecks, c
                   )}
                   <IconButton
                     label={`Delete set ${set.setNumber}`}
-                    onClick={() => deleteSetEntry(set.id)}
+                    onClick={() => handleDelete(set.id)}
+                    loading={deleting.has(set.id)}
                     className="hover:text-pink"
                   >
                     <CloseIcon size={16} />

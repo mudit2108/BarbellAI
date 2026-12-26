@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/lib/auth/AuthProvider";
+import { PageLoader } from "@/components/ui/Spinner";
 
 export default function RootPage() {
   const { user, loading } = useAuth();
@@ -14,8 +15,6 @@ export default function RootPage() {
   }, [user, loading, router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center text-sm text-muted">
-      Loading…
-    </div>
+    <PageLoader fullScreen />
   );
 }

@@ -22,6 +22,7 @@ import type { Exercise, FormCheck, RoutineExerciseSpec, RoutineTemplate, SetEntr
 import { formatShortDate, formatTime } from "@/lib/utils/format";
 import { getDefaultUnit } from "@/lib/utils/preferences";
 import type { ParsedSetCommand } from "@/lib/voice/parser";
+import { PageLoader } from "@/components/ui/Spinner";
 
 export default function LogWorkoutPage() {
   const { user } = useAuth();
@@ -32,6 +33,8 @@ export default function LogWorkoutPage() {
   const [sets, setSets] = useState<SetEntry[]>([]);
   const [formChecks, setFormChecks] = useState<FormCheck[]>([]);
   const [showForm, setShowForm] = useState(false);
+  // Which action is running: "start" (empty workout), a routine id, or "finish".
+  const [pending, setPending] = useState<string | null>(null);
   const [voiceResult, setVoiceResult] = useState<{ parsed: ParsedSetCommand; rawTranscript: string } | null>(
     null,
   );
@@ -71,22 +74,32 @@ export default function LogWorkoutPage() {
   const handleStart = useCallback(
     async (routineId?: string) => {
       if (!user) return;
-      await startSession(user.uid, routineId);
-      setSession(await getActiveSession(user.uid));
-      setActiveRoutine(routineId ? (routines.find((r) => r.id === routineId) ?? null) : null);
+      setPending(routineId ?? "start");
+      try {
+        await startSession(user.uid, routineId);
+        setSession(await getActiveSession(user.uid));
+        setActiveRoutine(routineId ? (routines.find((r) => r.id === routineId) ?? null) : null);
+      } finally {
+        setPending(null);
+      }
     },
     [user, routines],
   );
 
   const handleFinish = useCallback(async () => {
     if (!session) return;
-    await endSession(session.id);
-    setSession(null);
-    setActiveRoutine(null);
+    setPending("finish");
+    try {
+      await endSession(session.id);
+      setSession(null);
+      setActiveRoutine(null);
+    } finally {
+      setPending(null);
+    }
   }, [session]);
 
   if (!user || session === undefined) {
-    return <p className="py-6 text-sm text-muted">Loading…</p>;
+    return <PageLoader />;
   }
 
   if (!session) {
@@ -96,8 +109,14 @@ export default function LogWorkoutPage() {
           title="Log workout"
           actions={<span className="text-[13px] text-muted lg:text-sm">{formatShortDate(new Date())}</span>}
         />
-        <Button size="lg" onClick={() => handleStart()} className="lg:self-start lg:px-8">
-          <PlusIcon size={20} />
+        <Button
+          size="lg"
+          onClick={() => handleStart()}
+          loading={pending === "start"}
+          disabled={pending !== null}
+          className="lg:self-start lg:px-8"
+        >
+          {pending !== "start" && <PlusIcon size={20} />}
           Start empty workout
         </Button>
         {routines.length > 0 && (
@@ -118,6 +137,8 @@ export default function LogWorkoutPage() {
                     <Button
                       variant="soft"
                       onClick={() => handleStart(routine.id)}
+                      loading={pending === routine.id}
+                      disabled={pending !== null}
                       className="h-10 text-sm"
                       aria-label={`Start ${routine.name}`}
                     >
@@ -160,7 +181,7 @@ export default function LogWorkoutPage() {
           </span>
         }
         actions={
-          <Button variant="secondary" pill onClick={handleFinish} className="h-10 text-sm lg:h-11 lg:rounded-field lg:px-5 lg:text-[15px]">
+          <Button variant="secondary" pill onClick={handleFinish} loading={pending === "finish"} className="h-10 text-sm lg:h-11 lg:rounded-field lg:px-5 lg:text-[15px]">
             Finish<span className="hidden lg:inline">&nbsp;workout</span>
           </Button>
         }

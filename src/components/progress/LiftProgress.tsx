@@ -8,6 +8,7 @@ import { Card, EmptyState } from "@/components/ui/Card";
 import { Field, Select } from "@/components/ui/Input";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
 import { Stat } from "@/components/ui/Stat";
+import { PageLoader } from "@/components/ui/Spinner";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getSetsForExercise } from "@/lib/firestore/setEntries";
@@ -34,9 +35,10 @@ const shortDate = (set: SetEntry) =>
 // Lifts view of the Progress page: per-exercise trends from logged sets.
 export function LiftProgress() {
   const { user } = useAuth();
-  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [exercises, setExercises] = useState<Exercise[] | null>(null);
   const [exerciseId, setExerciseId] = useState("");
-  const [sets, setSets] = useState<SetEntry[]>([]);
+  // Sets are tagged with the exercise they belong to, so switching exercise shows the loader, not stale sets.
+  const [loaded, setLoaded] = useState<{ exerciseId: string; sets: SetEntry[] } | null>(null);
   const [metric, setMetric] = useState<ProgressMetric>("topSet");
 
   useEffect(() => {
@@ -49,8 +51,11 @@ export function LiftProgress() {
 
   useEffect(() => {
     if (!user || !exerciseId) return;
-    getSetsForExercise(user.uid, exerciseId).then(setSets);
+    getSetsForExercise(user.uid, exerciseId).then((list) => setLoaded({ exerciseId, sets: list }));
   }, [user, exerciseId]);
+
+  const setsReady = loaded?.exerciseId === exerciseId;
+  const sets = useMemo(() => (setsReady && loaded ? loaded.sets : []), [setsReady, loaded]);
 
   const chartData = useMemo(() => computeProgressPoints(sets, metric), [sets, metric]);
 
@@ -66,6 +71,7 @@ export function LiftProgress() {
   }, [sets]);
 
   if (!user) return null;
+  if (exercises === null) return <PageLoader />;
 
   const first = chartData[0];
   const last = chartData[chartData.length - 1];
@@ -98,6 +104,9 @@ export function LiftProgress() {
             />
           </div>
 
+          {!setsReady ? (
+            <PageLoader />
+          ) : (
           <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
             <Card as="section" padding="none" className="flex flex-col gap-2 px-3 pt-3.5 pb-2.5 lg:gap-4 lg:px-6 lg:py-5">
               <div className="flex items-baseline justify-between gap-3 px-0.5">
@@ -138,6 +147,7 @@ export function LiftProgress() {
               </div>
             )}
           </div>
+          )}
           {exerciseId && <FormProgress exerciseId={exerciseId} />}
         </>
       )}

@@ -12,6 +12,7 @@ import { liftById } from "@/lib/formcheck/lifts";
 import { formatSpeed } from "@/lib/formcheck/motion";
 import type { Exercise, FormCheck } from "@/lib/types";
 import { formatShortDate, formatTime } from "@/lib/utils/format";
+import { PageLoader } from "@/components/ui/Spinner";
 
 export default function SavedFormCheckPage() {
   const { user } = useAuth();
@@ -19,6 +20,7 @@ export default function SavedFormCheckPage() {
   const { checkId } = useParams<{ checkId: string }>();
   const [check, setCheck] = useState<FormCheck | null | undefined>(undefined);
   const [exercise, setExercise] = useState<Exercise | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -38,7 +40,7 @@ export default function SavedFormCheckPage() {
     [check],
   );
 
-  if (!user || check === undefined) return <p className="py-6 text-sm text-muted">Loading…</p>;
+  if (!user || check === undefined) return <PageLoader />;
   if (!check || !report) {
     return (
       <div className="flex flex-col gap-4">
@@ -88,10 +90,16 @@ export default function SavedFormCheckPage() {
           variant="danger"
           size="sm"
           pill
+          loading={deleting}
           onClick={async () => {
             if (!window.confirm("Delete this form check?")) return;
-            await deleteFormCheck(check.id);
-            router.push(back.href);
+            setDeleting(true);
+            try {
+              await deleteFormCheck(check.id);
+              router.push(back.href);
+            } catch {
+              setDeleting(false);
+            }
           }}
         >
           Delete

@@ -6,6 +6,7 @@ import { BodyProgress } from "@/components/progress/BodyProgress";
 import { LiftProgress } from "@/components/progress/LiftProgress";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
+import { PageLoader } from "@/components/ui/Spinner";
 
 type ProgressView = "lifts" | "body";
 
@@ -19,7 +20,7 @@ export default function ProgressPage() {
     <div className="flex flex-col gap-4 lg:gap-6">
       <PageHeader title="Progress" />
       {/* useSearchParams needs a Suspense boundary for production builds. */}
-      <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <ProgressViews />
       </Suspense>
     </div>

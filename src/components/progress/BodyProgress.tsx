@@ -11,6 +11,7 @@ import { getBodyMetricsForUser } from "@/lib/firestore/bodyMetrics";
 import type { BodyMetricEntry } from "@/lib/types";
 import { formatNumber } from "@/lib/utils/format";
 import { getDefaultUnit } from "@/lib/utils/preferences";
+import { PageLoader } from "@/components/ui/Spinner";
 
 function signed(value: number) {
   const rounded = Math.round(value * 10) / 10;
@@ -54,6 +55,9 @@ export function BodyProgress() {
     <div className="flex flex-col gap-4 lg:gap-6">
       <BodyMetricForm userId={user.uid} defaultUnit={getDefaultUnit()} onSaved={refresh} />
 
+      {loading ? (
+        <PageLoader />
+      ) : (
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
         <Card as="section" padding="none" className="flex flex-col gap-2 px-3 pt-3.5 pb-2.5 lg:gap-4 lg:px-6 lg:py-5">
           <div className="flex items-baseline justify-between gap-3 px-0.5">
@@ -69,9 +73,7 @@ export function BodyProgress() {
 
         <section className="flex flex-col gap-1.5 lg:rounded-card lg:border lg:border-line lg:bg-surface lg:px-5 lg:py-4">
           <SectionLabel>Entries</SectionLabel>
-          {loading ? (
-            <p className="text-sm text-muted">Loading…</p>
-          ) : entries.length === 0 ? (
+          {entries.length === 0 ? (
             <EmptyState>No entries yet.</EmptyState>
           ) : (
             <ul className="flex flex-col">
@@ -108,6 +110,7 @@ export function BodyProgress() {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

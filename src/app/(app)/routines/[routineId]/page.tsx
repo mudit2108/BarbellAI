@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getRoutineById } from "@/lib/firestore/routines";
 import type { Exercise, RoutineTemplate } from "@/lib/types";
+import { PageLoader } from "@/components/ui/Spinner";
 
 export default function RoutineEditorPage() {
   const { user } = useAuth();
@@ -32,7 +33,7 @@ export default function RoutineEditorPage() {
   }, [user, isNew, params.routineId]);
 
   if (loading || !user) {
-    return <p className="py-6 text-sm text-muted">Loading…</p>;
+    return <PageLoader />;
   }
 
   const header = (

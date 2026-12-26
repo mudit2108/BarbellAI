@@ -142,7 +142,7 @@ export function SetEntryForm({
       )}
       {footnote && <p className="-mt-1 text-[13px] text-muted">{footnote}</p>}
       <div className="flex flex-col gap-2.5">
-        <Button type="submit" size="lg" block disabled={isSubmitting}>
+        <Button type="submit" size="lg" block loading={isSubmitting}>
           {isSubmitting ? "Saving…" : "Save set"}
         </Button>
         {onCancel && (

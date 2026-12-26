@@ -101,7 +101,7 @@ export function BodyMeasurementsForm({ uid }: { uid: string }) {
       </details>
 
       <div className="flex items-center gap-3">
-        <Button type="submit" variant="soft" disabled={status === "loading" || status === "saving"}>
+        <Button type="submit" variant="soft" disabled={status === "loading"} loading={status === "saving"}>
           {status === "saving" ? "Saving…" : "Save measurements"}
         </Button>
         {status === "saved" && <span className="text-sm text-accent-bright">Saved</span>}

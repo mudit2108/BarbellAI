@@ -9,6 +9,7 @@ import { Field, Input } from "@/components/ui/Input";
 import { PageHeader, SectionLabel } from "@/components/ui/PageHeader";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
 import { PlusIcon } from "@/components/ui/icons";
+import { PageLoader } from "@/components/ui/Spinner";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { auth } from "@/lib/firebase/client";
 import { createExercise, getExercisesForUser, updateExerciseAliases } from "@/lib/firestore/exercises";
@@ -23,7 +24,9 @@ const UNIT_OPTIONS: SegmentedOption<WeightUnit>[] = [
 export default function SettingsPage() {
   const { user } = useAuth();
   const [unit, setUnit] = useState<WeightUnit>(getDefaultUnit);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [exercises, setExercises] = useState<Exercise[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [savingAliasFor, setSavingAliasFor] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [newAliases, setNewAliases] = useState("");
   const [aliasDrafts, setAliasDrafts] = useState<Record<string, string>>({});
@@ -56,10 +59,15 @@ export default function SettingsPage() {
       .split(",")
       .map((a) => a.trim())
       .filter(Boolean);
-    await createExercise(user.uid, newName.trim(), aliases);
-    setNewName("");
-    setNewAliases("");
-    await refreshExercises();
+    setAdding(true);
+    try {
+      await createExercise(user.uid, newName.trim(), aliases);
+      setNewName("");
+      setNewAliases("");
+      await refreshExercises();
+    } finally {
+      setAdding(false);
+    }
   }
 
   async function handleSaveAliases(exerciseId: string) {
@@ -67,8 +75,13 @@ export default function SettingsPage() {
       .split(",")
       .map((a) => a.trim())
       .filter(Boolean);
-    await updateExerciseAliases(exerciseId, aliases);
-    await refreshExercises();
+    setSavingAliasFor(exerciseId);
+    try {
+      await updateExerciseAliases(exerciseId, aliases);
+      await refreshExercises();
+    } finally {
+      setSavingAliasFor(null);
+    }
   }
 
   if (!user) return null;
@@ -119,8 +132,9 @@ export default function SettingsPage() {
           Aliases are what voice logging matches against — add how you actually say each exercise.
         </p>
 
+        {exercises === null && <PageLoader className="py-6" />}
         <ul className="mt-1 grid gap-2 lg:grid-cols-2 lg:gap-3">
-          {exercises.map((ex) => (
+          {(exercises ?? []).map((ex) => (
             <li key={ex.id}>
               <Card padding="none" className="flex flex-col gap-1.5 px-3 py-2.5">
                 <label htmlFor={`aliases-${ex.id}`} className="text-sm font-semibold">
@@ -136,6 +150,7 @@ export default function SettingsPage() {
                   <Button
                     variant="secondary"
                     onClick={() => handleSaveAliases(ex.id)}
+                    loading={savingAliasFor === ex.id}
                     className="h-10 rounded-[10px] px-3 text-[13px] font-medium"
                   >
                     Save
@@ -167,7 +182,7 @@ export default function SettingsPage() {
               placeholder="Comma separated (e.g. bench, flat bench)"
             />
           </Field>
-          <Button type="submit" variant="soft" className="lg:self-start">
+          <Button type="submit" variant="soft" loading={adding} className="lg:self-start">
             Add exercise
           </Button>
         </Card>

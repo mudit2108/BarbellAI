@@ -59,7 +59,7 @@ export function BodyMetricForm({ userId, defaultUnit, onSaved }: BodyMetricFormP
           <option value="lb">lb</option>
           <option value="kg">kg</option>
         </Select>
-        <Button type="submit" disabled={saving} className="px-[18px]">
+        <Button type="submit" loading={saving} className="px-[18px]">
           {saving ? "Saving…" : "Log"}
         </Button>
       </div>

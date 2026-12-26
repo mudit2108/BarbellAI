@@ -26,6 +26,7 @@ import { SETUP_PROFILES } from "@/lib/formcheck/setupCheck";
 import { smoothTrack } from "@/lib/formcheck/smoothing";
 import { overlap, selectLifter, type SubjectOptions } from "@/lib/formcheck/subject";
 import type { Exercise } from "@/lib/types";
+import { PageLoader } from "@/components/ui/Spinner";
 
 type Stage =
   | { kind: "idle" }
@@ -60,7 +61,7 @@ function formatSeconds(s: number) {
 export default function FormCheckPage() {
   return (
     // useSearchParams needs a Suspense boundary for production builds.
-    <Suspense fallback={<p className="py-6 text-sm text-muted">Loading…</p>}>
+    <Suspense fallback={<PageLoader />}>
       <FormCheck />
     </Suspense>
   );

@@ -113,7 +113,7 @@ export default function SignInPage() {
               Sign in to sync your workouts across your phone and computer.
             </p>
           </div>
-          <Button variant="light" size="lg" block onClick={handleSignIn} disabled={signingIn} className="h-14 lg:h-[52px]">
+          <Button variant="light" size="lg" block onClick={handleSignIn} loading={signingIn} className="h-14 lg:h-[52px]">
             <span
               aria-hidden="true"
               className="flex size-6 items-center justify-center rounded-full border-2 border-canvas text-[13px] font-bold"

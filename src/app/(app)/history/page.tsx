@@ -13,6 +13,7 @@ import { getRoutinesForUser } from "@/lib/firestore/routines";
 import { getSessionHistory } from "@/lib/firestore/workoutSessions";
 import type { RoutineTemplate, WorkoutSession } from "@/lib/types";
 import { formatTime } from "@/lib/utils/format";
+import { PageLoader } from "@/components/ui/Spinner";
 
 export default function HistoryPage() {
   const { user } = useAuth();
@@ -54,7 +55,7 @@ export default function HistoryPage() {
         }
       />
 
-      {loading && <p className="text-sm text-muted">Loading…</p>}
+      {loading && <PageLoader />}
 
       {!loading && sessions.length === 0 && <EmptyState>No past workouts yet.</EmptyState>}
 

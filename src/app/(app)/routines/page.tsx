@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { getRoutinesForUser } from "@/lib/firestore/routines";
 import type { Exercise, RoutineTemplate } from "@/lib/types";
+import { PageLoader } from "@/components/ui/Spinner";
 
 export default function RoutinesPage() {
   const { user } = useAuth();
@@ -42,7 +43,7 @@ export default function RoutinesPage() {
         }
       />
 
-      {loading && <p className="text-sm text-muted">Loading…</p>}
+      {loading && <PageLoader />}
 
       {!loading && routines.length === 0 && (
         <EmptyState>No routines yet. Create one to start sessions pre-filled with your usual exercises.</EmptyState>

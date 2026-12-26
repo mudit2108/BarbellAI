@@ -5,4 +5,5 @@ export { Field, Input, Select } from "./Input";
 export { PageHeader, SectionLabel } from "./PageHeader";
 export { Segmented, type SegmentedOption } from "./Segmented";
 export { Stat } from "./Stat";
+export { PageLoader, Spinner } from "./Spinner";
 export * from "./icons";

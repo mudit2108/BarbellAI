@@ -22,6 +22,7 @@ export function RoutineEditor({ userId, exercises, routine }: RoutineEditorProps
     routine?.exercises ?? [{ exerciseId: exercises[0]?.id ?? "", targetSets: 3, targetReps: 10 }],
   );
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   function updateRow(index: number, patch: Partial<RoutineExerciseSpec>) {
     setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -52,9 +53,14 @@ export function RoutineEditor({ userId, exercises, routine }: RoutineEditorProps
   }
 
   async function handleDelete() {
-    if (!routine) return;
-    await deleteRoutine(routine.id);
-    router.push("/routines");
+    if (!routine || !window.confirm(`Delete the "${routine.name}" routine?`)) return;
+    setDeleting(true);
+    try {
+      await deleteRoutine(routine.id);
+      router.push("/routines");
+    } catch {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -118,11 +124,11 @@ export function RoutineEditor({ userId, exercises, routine }: RoutineEditorProps
       </Button>
 
       <div className="flex flex-col gap-2.5 pt-1 lg:flex-row">
-        <Button size="lg" onClick={handleSave} disabled={saving} className="lg:px-8">
+        <Button size="lg" onClick={handleSave} loading={saving} disabled={deleting} className="lg:px-8">
           {saving ? "Saving…" : "Save routine"}
         </Button>
         {routine && (
-          <Button variant="danger" size="lg" onClick={handleDelete} className="h-12 lg:h-[52px]">
+          <Button variant="danger" size="lg" onClick={handleDelete} loading={deleting} disabled={saving} className="h-12 lg:h-[52px]">
             Delete routine
           </Button>
         )}
