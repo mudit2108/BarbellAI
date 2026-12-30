@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SmoothedFrame } from "../smoothing";
-import { analyzeSquat } from "./squat";
+import { analyzeSquat, idealSquatPose } from "./squat";
 
 const FPS = 30;
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -110,5 +110,34 @@ describe("analyzeSquat", () => {
     expect(a.units).toBe("cm");
     expect(a.reps[0].peakSpeed).toBeGreaterThan(0);
     expect(a.series.phase).toContain("bottom");
+  });
+});
+
+describe("idealSquatPose", () => {
+  it("lowers the hip to just below parallel for a shallow rep, keeping the feet and shin", () => {
+    const frames = set(3, -20);
+    const a = analyzeSquat(frames, 1, { body: { heightCm: 175 } });
+    const ideal = idealSquatPose(frames, 1, a.reps[0], { body: { heightCm: 175 } })!;
+    const bottom = frames.find((f) => f.t === ideal.t)!;
+    expect(ideal.points[23].y).toBeGreaterThan(bottom.points[23]!.y); // hip lower (y grows down)
+    expect(ideal.points[25]).toEqual({ x: bottom.points[25]!.x, y: bottom.points[25]!.y }); // knee kept
+    expect(ideal.points[23].y).toBeGreaterThan(ideal.points[25].y); // hip below knee
+    expect(ideal.changes[0]).toMatch(/Sit about \d+ cm deeper/);
+    expect(ideal.moves[0].label).toMatch(/cm$/);
+  });
+
+  it("leaves a good rep as it was", () => {
+    const frames = set(3, 5);
+    const a = analyzeSquat(frames, 1);
+    const ideal = idealSquatPose(frames, 1, a.reps[0])!;
+    expect(ideal.changes).toEqual([]);
+    expect(ideal.moves).toEqual([]);
+  });
+
+  it("brings the chest up when the lean is far more than the hips need", () => {
+    const frames = set(3, 5, 1, 70);
+    const a = analyzeSquat(frames, 1);
+    const ideal = idealSquatPose(frames, 1, a.reps[0])!;
+    expect(ideal.changes.some((c) => /more upright/.test(c))).toBe(true);
   });
 });

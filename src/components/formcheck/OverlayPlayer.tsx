@@ -3,10 +3,13 @@
 // Plays the clip with the lifter's skeleton, colour-coded joint angles and the fading bar path
 // drawn on top, redrawn on every video frame.
 import { useEffect, useRef } from "react";
-import type { AngleMarker, BarPath } from "@/lib/formcheck/lifts/types";
+import type { AngleMarker, BarPath, IdealPose } from "@/lib/formcheck/lifts/types";
 import type { Phase } from "@/lib/formcheck/scoring";
 import type { SmoothedFrame } from "@/lib/formcheck/smoothing";
-import { AMBER, drawAngle, drawBarPath, drawSkeleton, fitPicture, levelColor, TEAL } from "./skeleton";
+import { AMBER, drawAngle, drawBarPath, drawIdeal, drawSkeleton, fitPicture, levelColor, TEAL } from "./skeleton";
+
+/** The ideal outline shows within this many seconds of its moment. */
+const IDEAL_WINDOW = 0.35;
 
 /** How much of the bar path stays on screen, in seconds. */
 const TRAIL = 2;
@@ -38,9 +41,11 @@ interface Props {
   onPick?: (pick: { t: number; x: number; y: number }) => void;
   /** Jumps to this time and pauses. `key` changes on every request, so the same time can be asked twice. */
   seek?: { t: number; key: number };
+  /** The selected rep's ideal position, drawn as a dashed outline around its moment. */
+  ideal?: IdealPose | null;
 }
 
-export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPick, seek }: Props) {
+export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPick, seek, ideal }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The latest callback, without restarting the draw loop when the parent re-renders.
@@ -90,6 +95,8 @@ export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPic
       const box = fitPicture(video.videoWidth, video.videoHeight, w, h);
       const i = frameAt(frames, mediaTime);
       const frame = frames[i];
+      // Under the lifter's skeleton, so their own lines stay on top.
+      if (ideal && Math.abs(mediaTime - ideal.t) <= IDEAL_WINDOW) drawIdeal(ctx, ideal, box);
       drawSkeleton(ctx, frame.points, box, {
         color: frame.filled ? AMBER : TEAL,
         alpha: frame.filled ? 0.45 : 1,
@@ -146,7 +153,7 @@ export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPic
       video.removeEventListener("loadeddata", redraw);
       resize.disconnect();
     };
-  }, [frames, phases, markers, bar]);
+  }, [frames, phases, markers, bar, ideal]);
 
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const video = videoRef.current;

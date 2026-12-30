@@ -18,7 +18,7 @@ import {
 import { detectReps } from "../reps";
 import type { SmoothedFrame } from "../smoothing";
 import { grade, scoreRep, type Check, type CheckLevel, type LiftAnalysis, type RepResult } from "../scoring";
-import type { LiftDefinition, LiftOptions } from "./types";
+import { frameNearest, rotateTowards, type IdealPose, type LiftDefinition, type LiftOptions } from "./types";
 
 /** All thresholds in one place. Angles in degrees, times in seconds, distances in foot lengths. */
 export const PRESS_CONFIG = {
@@ -296,6 +296,106 @@ export function analyzeOverheadPress(track: SmoothedFrame[], aspect: number, opt
   };
 }
 
+const EAR: Record<Side, number> = { left: 7, right: 8 };
+
+/**
+ * The ideal lockout for a rep: legs as they were, torso no more than the allowed lean back, and a
+ * straight arm reaching up from the shoulder with the hands over the middle of the foot.
+ */
+export function idealPressPose(track: SmoothedFrame[], aspect: number, rep: RepResult): IdealPose | null {
+  const c = PRESS_CONFIG;
+  const side = pressSide(track);
+  const idx = SIDES[side];
+  const f = track[frameNearest(track, rep.bottom)];
+  const pt = (k: number): Point2 | null => {
+    const p = f.points[k];
+    return p ? { x: p.x * aspect, y: p.y } : null;
+  };
+  const [shoulder, elbow, wrist, hip, knee, ankle, heel, toe] = [
+    idx.shoulder, idx.elbow, idx.wrist, idx.hip, idx.knee, idx.ankle, idx.heel, idx.toe,
+  ].map(pt);
+  if (!shoulder || !elbow || !wrist || !hip || !heel || !toe) return null;
+  const ear = pt(EAR[side]);
+  const segment = (a: number, b: number) =>
+    median(
+      track.map((g) => {
+        const p = g.points[a];
+        const q = g.points[b];
+        return p && q ? Math.hypot((p.x - q.x) * aspect, p.y - q.y) : NaN;
+      }),
+    );
+  const torso = segment(idx.shoulder, idx.hip);
+  const upper = segment(idx.shoulder, idx.elbow);
+  const fore = segment(idx.elbow, idx.wrist);
+  const foot = segment(idx.heel, idx.toe);
+  if (![torso, upper, fore, foot].every(Number.isFinite)) return null;
+  const facing = Math.sign(median(track.map((g) => (g.points[idx.toe]?.x ?? NaN) - (g.points[idx.heel]?.x ?? NaN)))) || 1;
+  const deg = (r: number) => (r * 180) / Math.PI;
+  const rad = (d: number) => (d * Math.PI) / 180;
+
+  // Torso: lean back limited to the allowance (positive = shoulders behind hips).
+  const lean = deg(Math.atan2((hip.x - shoulder.x) * facing, hip.y - shoulder.y));
+  const targetLean = Math.max(-5, Math.min(lean, c.leanBack.ok));
+  const idealShoulder = { x: hip.x - facing * torso * Math.sin(rad(targetLean)), y: hip.y - torso * Math.cos(rad(targetLean)) };
+
+  // Arm: straight, hands over the middle of the foot (within the allowance), as near vertical as that allows.
+  const midfoot = (heel.x + toe.x) / 2;
+  const reach = upper + fore;
+  const allowed = c.overFoot.ok * foot;
+  const handX = Math.max(midfoot - allowed, Math.min(midfoot + allowed, idealShoulder.x));
+  const dx = Math.max(-reach * 0.5, Math.min(reach * 0.5, handX - idealShoulder.x));
+  const idealWrist = { x: idealShoulder.x + dx, y: idealShoulder.y - Math.sqrt(reach * reach - dx * dx) };
+  const k = upper / reach;
+  const idealElbow = { x: idealShoulder.x + dx * k, y: idealShoulder.y + (idealWrist.y - idealShoulder.y) * k };
+  const headOffset = ear ? rotateTowards({ x: ear.x - shoulder.x, y: ear.y - shoulder.y }, lean - targetLean, facing) : null;
+
+  const changes: string[] = [];
+  const elbowAngle = angleAt(shoulder, elbow, wrist);
+  if (elbowAngle < c.lockout.ok) changes.push(`Straighten your arms fully at the top (elbow ${Math.round(elbowAngle)}° now, aim for a straight line).`);
+  const handsOff = ((wrist.x - midfoot) * facing) / foot;
+  if (Math.abs(handsOff) > c.overFoot.ok) {
+    changes.push(handsOff > 0 ? "Finish with the bar further back, over the middle of your foot." : "Finish with the bar further forward, over the middle of your foot.");
+  } else if (angleFromVertical(shoulder, wrist) > c.armVertical.ok) {
+    changes.push("Press straight up so your arm is vertical at the top: move your head through once the bar passes it.");
+  }
+  if (lean - targetLean > 2) changes.push(`Stand about ${Math.round(lean - targetLean)}° more upright: squeeze your glutes instead of leaning back.`);
+
+  const back01 = (p: Point2) => ({ x: p.x / aspect, y: p.y });
+  const moves: IdealPose["moves"] = [];
+  if (changes.length && Math.hypot(wrist.x - idealWrist.x, wrist.y - idealWrist.y) > 0.15 * fore) {
+    moves.push({ from: back01(wrist), to: back01(idealWrist), label: "hands" });
+  }
+  if (lean - targetLean > 2) moves.push({ from: back01(shoulder), to: back01(idealShoulder), label: `${Math.round(lean - targetLean)}°` });
+  const points: IdealPose["points"] = {
+    [idx.shoulder]: back01(idealShoulder),
+    [idx.elbow]: back01(idealElbow),
+    [idx.wrist]: back01(idealWrist),
+    [idx.hip]: back01(hip),
+    [idx.heel]: back01(heel),
+    [idx.toe]: back01(toe),
+  };
+  const bones: [number, number][] = [
+    [idx.shoulder, idx.elbow],
+    [idx.elbow, idx.wrist],
+    [idx.shoulder, idx.hip],
+    [idx.heel, idx.toe],
+  ];
+  if (knee && ankle) {
+    points[idx.knee] = back01(knee);
+    points[idx.ankle] = back01(ankle);
+    bones.push([idx.hip, idx.knee], [idx.knee, idx.ankle], [idx.ankle, idx.heel], [idx.ankle, idx.toe]);
+  }
+  return {
+    t: f.t,
+    moment: "lockout",
+    moves,
+    points,
+    bones,
+    head: headOffset ? back01({ x: idealShoulder.x + headOffset.x, y: idealShoulder.y + headOffset.y }) : undefined,
+    changes,
+  };
+}
+
 const ELBOW: Record<Side, [number, number, number]> = { left: [11, 13, 15], right: [12, 14, 16] };
 
 export const OVERHEAD_PRESS: LiftDefinition = {
@@ -305,6 +405,7 @@ export const OVERHEAD_PRESS: LiftDefinition = {
   usesBar: true,
   phaseLabels: { bottom: "In the rack", ascent: "Pressing", top: "Lockout", descent: "Lowering" },
   analyze: analyzeOverheadPress,
+  ideal: (frames, aspect, rep) => idealPressPose(frames, aspect, rep),
   markers: (side) => [
     { points: ELBOW[side], grade: (deg, phase) => (phase === "top" ? grade(deg, PRESS_CONFIG.lockout) : undefined) },
   ],

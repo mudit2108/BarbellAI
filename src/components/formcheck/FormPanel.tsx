@@ -35,9 +35,12 @@ interface Props {
   /** The video's current time. */
   time: number;
   onSeek: (t: number) => void;
+  /** The selected rep (shared with the report table), and how to change it. */
+  selected?: number | null;
+  onSelectRep?: (rep: number | null) => void;
 }
 
-export function FormPanel({ analysis, lift, time, onSeek }: Props) {
+export function FormPanel({ analysis, lift, time, onSeek, selected, onSelectRep }: Props) {
   const { series, reps, units, quality } = analysis;
   const i = series.t.length ? indexAt(series.t, time) : 0;
   const score = setScore(reps);
@@ -73,12 +76,17 @@ export function FormPanel({ analysis, lift, time, onSeek }: Props) {
               <button
                 key={r.number}
                 type="button"
-                onClick={() => onSeek(r.bottom)}
+                onClick={() => {
+                  onSelectRep?.(r.number);
+                  onSeek(r.bottom);
+                }}
+                aria-pressed={onSelectRep ? selected === r.number : undefined}
                 aria-label={`Rep ${r.number}, score ${quality.usable ? r.score : "not scored"}`}
                 className={clsx(
                   "flex size-11 flex-col items-center justify-center rounded-tile border bg-surface-raised text-xs leading-tight transition-colors",
                   scoreBorder(quality.usable ? r.score : NaN),
                   current?.number === r.number && "ring-2 ring-accent",
+                  selected === r.number && "bg-accent-soft",
                 )}
               >
                 <span className="text-[10px] text-muted">{r.number}</span>

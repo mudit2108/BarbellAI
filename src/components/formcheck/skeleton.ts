@@ -139,3 +139,113 @@ export function drawBarPath(ctx: CanvasRenderingContext2D, trail: Pt[], box: Box
   }
   ctx.restore();
 }
+
+/**
+ * Draws an ideal position as a dashed light outline (with a dark halo so it reads on any
+ * background) and a small label above the head. Points are 0–1 picture coordinates.
+ */
+export function drawIdeal(
+  ctx: CanvasRenderingContext2D,
+  ideal: {
+    points: Record<number, { x: number; y: number }>;
+    bones: [number, number][];
+    head?: { x: number; y: number };
+    moment: string;
+    moves?: { from: { x: number; y: number }; to: { x: number; y: number }; label: string }[];
+  },
+  box: Box,
+) {
+  const to = (p: { x: number; y: number }) => ({ x: box.x + p.x * box.width, y: box.y + p.y * box.height });
+  const headR = Math.max(7, box.height * 0.022);
+  const path = () => {
+    ctx.beginPath();
+    for (const [a, b] of ideal.bones) {
+      const pa = ideal.points[a];
+      const pb = ideal.points[b];
+      if (!pa || !pb) continue;
+      const A = to(pa);
+      const B = to(pb);
+      ctx.moveTo(A.x, A.y);
+      ctx.lineTo(B.x, B.y);
+    }
+    if (ideal.head) {
+      const H = to(ideal.head);
+      ctx.moveTo(H.x + headR, H.y);
+      ctx.arc(H.x, H.y, headR, 0, Math.PI * 2);
+    }
+  };
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "rgba(14,17,22,0.55)";
+  ctx.lineWidth = 7;
+  path();
+  ctx.stroke();
+  ctx.setLineDash([9, 7]);
+  ctx.strokeStyle = LIGHT;
+  ctx.lineWidth = 3;
+  path();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = LIGHT;
+  for (const p of Object.values(ideal.points)) {
+    const P = to(p);
+    ctx.beginPath();
+    ctx.arc(P.x, P.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Arrows from where each joint was to where it should be.
+  for (const m of ideal.moves ?? []) {
+    const A = to(m.from);
+    const B = to(m.to);
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    if (len < 6) continue;
+    const ux = (B.x - A.x) / len;
+    const uy = (B.y - A.y) / len;
+    const head = Math.min(9, len * 0.45);
+    const arrow = () => {
+      ctx.beginPath();
+      ctx.moveTo(A.x, A.y);
+      ctx.lineTo(B.x, B.y);
+      ctx.moveTo(B.x - ux * head - uy * head * 0.6, B.y - uy * head + ux * head * 0.6);
+      ctx.lineTo(B.x, B.y);
+      ctx.lineTo(B.x - ux * head + uy * head * 0.6, B.y - uy * head - ux * head * 0.6);
+    };
+    ctx.strokeStyle = "rgba(14,17,22,0.7)";
+    ctx.lineWidth = 6;
+    arrow();
+    ctx.stroke();
+    ctx.strokeStyle = AMBER;
+    ctx.lineWidth = 2.5;
+    arrow();
+    ctx.stroke();
+    // Label beside the arrow, on the side away from the body's line.
+    ctx.font = "700 12px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    // Just past the tip, where angle labels (drawn beside joints) don't sit.
+    const lx = B.x + ux * 16;
+    const ly = B.y + uy * 14;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(14,17,22,0.9)";
+    ctx.strokeText(m.label, lx, ly);
+    ctx.fillStyle = AMBER;
+    ctx.fillText(m.label, lx, ly);
+  }
+  ctx.fillStyle = LIGHT;
+
+  // Label above the highest point.
+  const all = [...Object.values(ideal.points), ...(ideal.head ? [ideal.head] : [])].map(to);
+  const top = all.reduce((a, b) => (b.y < a.y ? b : a));
+  const text = `Ideal ${ideal.moment}`;
+  ctx.font = "600 12px ui-sans-serif, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  const y = Math.max(box.y + 16, top.y - headR - 8);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(14,17,22,0.85)";
+  ctx.strokeText(text, top.x, y);
+  ctx.fillText(text, top.x, y);
+  ctx.restore();
+}

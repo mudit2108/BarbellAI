@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SmoothedFrame } from "../smoothing";
-import { analyzeOverheadPress } from "./overheadPress";
+import { analyzeOverheadPress, idealPressPose } from "./overheadPress";
 
 const FPS = 30;
 type P = { x: number; y: number };
@@ -98,5 +98,31 @@ describe("analyzeOverheadPress", () => {
     expect(a.units).toBe("cm");
     expect(a.reps[0].peakSpeed).toBeGreaterThan(0.3);
     expect(a.reps[0].peakSpeed).toBeLessThan(3);
+  });
+});
+
+describe("idealPressPose", () => {
+  it("straightens a soft lockout into a straight arm", () => {
+    const frames = set(3, { softLockout: 0.06 });
+    const a = analyzeOverheadPress(frames, 1);
+    const ideal = idealPressPose(frames, 1, a.reps[0])!;
+    expect(ideal.moment).toBe("lockout");
+    expect(ideal.changes.some((c) => /Straighten your arms/.test(c))).toBe(true);
+    const [s, e, w] = [ideal.points[11], ideal.points[13], ideal.points[15]];
+    const angle = Math.abs(Math.atan2(w.y - s.y, w.x - s.x) - Math.atan2(e.y - s.y, e.x - s.x));
+    expect(angle).toBeLessThan(0.01); // shoulder, elbow and wrist in a line
+  });
+
+  it("stands a leaning-back lifter up", () => {
+    const frames = set(3, { lean: 0.12 });
+    const a = analyzeOverheadPress(frames, 1);
+    const ideal = idealPressPose(frames, 1, a.reps[0])!;
+    expect(ideal.changes.some((c) => /more upright/.test(c))).toBe(true);
+  });
+
+  it("leaves a clean strict press as it was", () => {
+    const frames = set(3);
+    const a = analyzeOverheadPress(frames, 1);
+    expect(idealPressPose(frames, 1, a.reps[0])!.changes).toEqual([]);
   });
 });

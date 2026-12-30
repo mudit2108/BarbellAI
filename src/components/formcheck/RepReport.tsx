@@ -38,13 +38,20 @@ interface Props {
   data: ReportData;
   /** Jump the video to a time (seconds). Leave out when there's no video. */
   onSeek?: (t: number) => void;
+  /** Controlled selection, shared with the panel beside the video. Leave out to keep it internal. */
+  selected?: number | null;
+  onSelect?: (rep: number | null) => void;
+  /** For the selected rep: the ideal position's moment and what would change, if one was drawn. */
+  ideal?: { moment: string; changes: string[] } | null;
 }
 
 const num = (x: number | null) => (x === null ? NaN : x);
 
-export const RepReport = memo(function RepReport({ data, onSeek }: Props) {
+export const RepReport = memo(function RepReport({ data, onSeek, selected: selectedProp, onSelect, ideal }: Props) {
   const { reps, quality } = data;
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selectedOwn, setSelectedOwn] = useState<number | null>(null);
+  const selected = onSelect ? (selectedProp ?? null) : selectedOwn;
+  const setSelected = onSelect ?? setSelectedOwn;
 
   if (!quality.usable) {
     return (
@@ -123,8 +130,9 @@ export const RepReport = memo(function RepReport({ data, onSeek }: Props) {
               <tr
                 key={r.number}
                 onClick={() => {
-                  setSelected(r.number === selected ? null : r.number);
-                  onSeek?.(r.bottom);
+                  const next = r.number === selected ? null : r.number;
+                  setSelected(next);
+                  if (next !== null) onSeek?.(r.bottom);
                 }}
                 className={clsx(
                   "cursor-pointer border-b border-line last:border-0 hover:bg-surface-raised",
@@ -163,6 +171,29 @@ export const RepReport = memo(function RepReport({ data, onSeek }: Props) {
             ))}
           </ul>
           <p className="text-xs text-muted">{open.details.map((d) => `${d.label}: ${d.value}`).join(" · ")}</p>
+          {ideal && (
+            <div className="mt-1 flex flex-col gap-1.5 rounded-field border border-line bg-canvas p-3">
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-fg">
+                <svg width="22" height="6" aria-hidden="true">
+                  <line x1="1" y1="3" x2="21" y2="3" stroke="#f2f4f7" strokeWidth="2.5" strokeDasharray="5 4" strokeLinecap="round" />
+                </svg>
+                Ideal {ideal.moment}, drawn on the video
+              </span>
+              {ideal.changes.length ? (
+                <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg-2">
+                  {ideal.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-fg-2">This rep already matches the ideal position.</p>
+              )}
+              <p className="text-xs text-muted">
+                Built from your own limb lengths with your feet where they were. It shows the position to aim for, not
+                how you&apos;ll look exactly.
+              </p>
+            </div>
+          )}
         </Card>
       )}
 

@@ -17,7 +17,7 @@ import {
 import { detectReps } from "../reps";
 import type { SmoothedFrame } from "../smoothing";
 import { grade, scoreRep, type Check, type LiftAnalysis, type RepResult } from "../scoring";
-import type { LiftDefinition, LiftOptions } from "./types";
+import { frameNearest, rotateTowards, type IdealPose, type LiftDefinition, type LiftOptions } from "./types";
 
 /** All thresholds in one place, so they're easy to tune. Angles in degrees, times in seconds. */
 export const SQUAT_CONFIG = {
@@ -318,6 +318,113 @@ export function analyzeSquat(track: SmoothedFrame[], aspect: number, options: Li
   };
 }
 
+const EAR: Record<Side, number> = { left: 7, right: 8 };
+
+/**
+ * The ideal bottom position for a rep: shins and feet as they were, the thigh taken just below
+ * parallel if the rep was shallow, and the torso no more leaned than the new hip position needs
+ * (plus the allowed extra). Built in true proportions from the lifter's own segment lengths.
+ */
+export function idealSquatPose(track: SmoothedFrame[], aspect: number, rep: RepResult, options: LiftOptions = {}): IdealPose | null {
+  const c = SQUAT_CONFIG;
+  const side = nearSide(track);
+  const idx = SIDES[side];
+  const i = frameNearest(track, rep.bottom);
+  const f = track[i];
+  const pt = (k: number): Point2 | null => {
+    const p = f.points[k];
+    return p ? { x: p.x * aspect, y: p.y } : null;
+  };
+  const [shoulder, hip, knee, ankle, heel, toe] = [idx.shoulder, idx.hip, idx.knee, idx.ankle, idx.heel, idx.toe].map(pt);
+  if (!shoulder || !hip || !knee || !ankle || !heel || !toe) return null;
+  const ear = pt(EAR[side]);
+  const segment = (a: number, b: number) =>
+    median(
+      track.map((g) => {
+        const p = g.points[a];
+        const q = g.points[b];
+        return p && q ? Math.hypot((p.x - q.x) * aspect, p.y - q.y) : NaN;
+      }),
+    );
+  const thigh = segment(idx.hip, idx.knee);
+  const torso = segment(idx.shoulder, idx.hip);
+  if (!Number.isFinite(thigh) || !Number.isFinite(torso)) return null;
+  const facing = Math.sign(
+    median(track.map((g) => ((g.points[idx.toe]?.x ?? NaN) - (g.points[idx.heel]?.x ?? NaN)))),
+  ) || 1;
+  const scale = clipScale(track, side, aspect, options.body);
+  const deg = (r: number) => (r * 180) / Math.PI;
+  const rad = (d: number) => (d * Math.PI) / 180;
+
+  // Depth: keep the rep's depth if it was deep enough, else just below parallel.
+  const thighAngle = deg(Math.atan2(hip.y - knee.y, Math.abs(hip.x - knee.x)));
+  const targetThigh = thighAngle >= c.depth.ok ? thighAngle : c.depth.ok + 5;
+  const idealHip = {
+    x: knee.x - facing * thigh * Math.cos(rad(targetThigh)),
+    y: knee.y + thigh * Math.sin(rad(targetThigh)),
+  };
+
+  // Torso: at least the lean that keeps the shoulders over the middle of the foot, at most that plus the allowance.
+  const midfoot = (heel.x + toe.x) / 2;
+  const back = Math.max(-1, Math.min(1, ((midfoot - idealHip.x) * facing) / torso));
+  const balanced = deg(Math.asin(back));
+  const lean = angleFromVertical(hip, shoulder);
+  const targetLean = Math.max(balanced, Math.min(lean, balanced + c.torsoExtra.ok));
+  const idealShoulder = {
+    x: idealHip.x + facing * torso * Math.sin(rad(targetLean)),
+    y: idealHip.y - torso * Math.cos(rad(targetLean)),
+  };
+  const headOffset = ear ? rotateTowards({ x: ear.x - shoulder.x, y: ear.y - shoulder.y }, targetLean - lean, facing) : null;
+
+  const changes: string[] = [];
+  const drop = (idealHip.y - hip.y) / scale.perUnit;
+  if (targetThigh > thighAngle + 1) {
+    changes.push(
+      scale.units === "cm" && drop >= 1
+        ? `Sit about ${Math.round(drop)} cm deeper, so your hip crease ends just below the top of your knee.`
+        : "Sit deeper, so your hip crease ends just below the top of your knee.",
+    );
+  }
+  if (lean - targetLean > 2) changes.push(`Keep your chest about ${Math.round(lean - targetLean)}° more upright.`);
+  else if (targetLean - lean > 4) changes.push(`Let your chest come about ${Math.round(targetLean - lean)}° further forward to stay balanced over your feet.`);
+  else if (changes.length && rep.checks.some((ch) => ch.id === "torso" && (ch.level === "borderline" || ch.level === "error"))) {
+    // Sitting deeper moves the hips back, which needs more lean: the flagged lean is fine at the new depth.
+    changes.push(`At that depth your ${Math.round(lean)}° lean is what the hip position needs, so your chest can stay where it was.`);
+  }
+
+  const back01 = (p: Point2) => ({ x: p.x / aspect, y: p.y });
+  const moves: IdealPose["moves"] = [];
+  if (targetThigh > thighAngle + 1) {
+    moves.push({ from: back01(hip), to: back01(idealHip), label: scale.units === "cm" && drop >= 1 ? `${Math.round(drop)} cm` : "deeper" });
+  }
+  if (Math.abs(lean - targetLean) > 2) {
+    moves.push({ from: back01(shoulder), to: back01(idealShoulder), label: `${Math.round(Math.abs(lean - targetLean))}°` });
+  }
+  return {
+    t: f.t,
+    moment: "bottom",
+    moves,
+    points: {
+      [idx.shoulder]: back01(idealShoulder),
+      [idx.hip]: back01(idealHip),
+      [idx.knee]: back01(knee),
+      [idx.ankle]: back01(ankle),
+      [idx.heel]: back01(heel),
+      [idx.toe]: back01(toe),
+    },
+    bones: [
+      [idx.shoulder, idx.hip],
+      [idx.hip, idx.knee],
+      [idx.knee, idx.ankle],
+      [idx.ankle, idx.heel],
+      [idx.heel, idx.toe],
+      [idx.ankle, idx.toe],
+    ],
+    head: headOffset ? back01({ x: idealShoulder.x + headOffset.x, y: idealShoulder.y + headOffset.y }) : undefined,
+    changes,
+  };
+}
+
 const KNEE: Record<Side, [number, number, number]> = { left: [23, 25, 27], right: [24, 26, 28] };
 const HIP: Record<Side, [number, number, number]> = { left: [11, 23, 25], right: [12, 24, 26] };
 
@@ -328,6 +435,7 @@ export const SQUAT: LiftDefinition = {
   usesBar: true,
   phaseLabels: { top: "Standing", descent: "Going down", bottom: "Bottom", ascent: "Coming up" },
   analyze: analyzeSquat,
+  ideal: idealSquatPose,
   markers: (side) => [
     // The knee is judged when standing (lockout); mid-rep it's just shown.
     { points: KNEE[side], grade: (deg, phase) => (phase === "top" ? grade(deg, SQUAT_CONFIG.lockout) : undefined) },

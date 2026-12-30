@@ -91,6 +91,7 @@ function FormCheck() {
   const [barStage, setBarStage] = useState<BarStage>({ kind: "none" });
   const [save, setSave] = useState<SaveState>({ kind: "unsaved" });
   const [time, setTime] = useState(0);
+  const [selectedRep, setSelectedRep] = useState<number | null>(null);
   const [seek, setSeek] = useState<{ t: number; key: number }>();
   const abortRef = useRef<AbortController | null>(null);
 
@@ -129,6 +130,13 @@ function FormCheck() {
     [analysis],
   );
   const stale = save.kind === "saved" && save.of !== analysis;
+  // The selected rep's ideal position, drawn over the video at its key moment.
+  const selectedResult = analysis?.quality.usable ? analysis.reps.find((r) => r.number === selectedRep) : undefined;
+  const ideal = useMemo(
+    () => (lift?.ideal && selectedResult ? lift.ideal(smoothed, aspect, selectedResult, { body }) : null),
+    [lift, selectedResult, smoothed, aspect, body],
+  );
+  const idealSummary = useMemo(() => (ideal ? { moment: ideal.moment, changes: ideal.changes } : null), [ideal]);
   // Judged against what the clip was analysed as, like the scoring.
   const analysedProfile = SETUP_PROFILES.find((p) => p.id === analysedAs) ?? profile;
   const camera = useMemo(
@@ -163,6 +171,7 @@ function FormCheck() {
     setBar(null);
     setBarStage({ kind: "none" });
     setSave({ kind: "unsaved" });
+    setSelectedRep(null);
     setStage({ kind: "running", done: 0, total: 0, startedAt: performance.now(), secondsLeft: null });
     try {
       const result = await analyzeVideo(clip, {
@@ -271,6 +280,7 @@ function FormCheck() {
     setBar(null);
     setBarStage({ kind: "none" });
     setSave({ kind: "unsaved" });
+    setSelectedRep(null);
     setTime(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -485,6 +495,7 @@ function FormCheck() {
                 markers={markers}
                 bar={bar}
                 seek={seek}
+                ideal={ideal}
                 onTime={setTime}
                 onPick={
                   pickingLifter
@@ -548,7 +559,14 @@ function FormCheck() {
             </div>
 
             {analysis && lift ? (
-              <FormPanel analysis={analysis} lift={lift} time={time} onSeek={onSeek} />
+              <FormPanel
+                analysis={analysis}
+                lift={lift}
+                time={time}
+                onSeek={onSeek}
+                selected={selectedRep}
+                onSelectRep={setSelectedRep}
+              />
             ) : (
               <Card className="text-sm text-fg-3">
                 Scoring for {liftName === "Other" ? "this exercise" : liftName.toLowerCase()} isn&apos;t built yet: squat
@@ -557,7 +575,9 @@ function FormCheck() {
             )}
           </div>
 
-          {report && <RepReport data={report} onSeek={onSeek} />}
+          {report && (
+            <RepReport data={report} onSeek={onSeek} selected={selectedRep} onSelect={setSelectedRep} ideal={idealSummary} />
+          )}
 
           {camera && <CameraPlacement review={camera} />}
 
