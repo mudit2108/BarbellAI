@@ -43,11 +43,14 @@ interface Props {
   onSelect?: (rep: number | null) => void;
   /** For the selected rep: the ideal position's moment and what would change, if one was drawn. */
   ideal?: { moment: string; changes: string[] } | null;
+  /** Whether the ideal outline layer is switched on, and how to switch it on. */
+  idealShown?: boolean;
+  onShowIdeal?: () => void;
 }
 
 const num = (x: number | null) => (x === null ? NaN : x);
 
-export const RepReport = memo(function RepReport({ data, onSeek, selected: selectedProp, onSelect, ideal }: Props) {
+export const RepReport = memo(function RepReport({ data, onSeek, selected: selectedProp, onSelect, ideal, idealShown = true, onShowIdeal }: Props) {
   const { reps, quality } = data;
   const [selectedOwn, setSelectedOwn] = useState<number | null>(null);
   const selected = onSelect ? (selectedProp ?? null) : selectedOwn;
@@ -177,7 +180,12 @@ export const RepReport = memo(function RepReport({ data, onSeek, selected: selec
                 <svg width="22" height="6" aria-hidden="true">
                   <line x1="1" y1="3" x2="21" y2="3" stroke="#f2f4f7" strokeWidth="2.5" strokeDasharray="5 4" strokeLinecap="round" />
                 </svg>
-                Ideal {ideal.moment}, drawn on the video
+                {idealShown ? `Ideal ${ideal.moment}, drawn on the video` : `Ideal ${ideal.moment}`}
+                {!idealShown && onShowIdeal && (
+                  <button type="button" onClick={onShowIdeal} className="ml-auto text-xs font-medium text-accent-bright underline">
+                    Show on video
+                  </button>
+                )}
               </span>
               {ideal.changes.length ? (
                 <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg-2">

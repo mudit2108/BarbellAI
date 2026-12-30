@@ -56,6 +56,15 @@ const FILMING_TIPS = [
   "Good light, and nobody walking between you and the phone.",
 ];
 
+type LayerId = "skeleton" | "angles" | "ideal" | "bar";
+
+const LAYERS: { id: LayerId; label: string; swatch: string }[] = [
+  { id: "skeleton", label: "Skeleton", swatch: "h-[3px] w-4 rounded-full bg-accent" },
+  { id: "angles", label: "Joint angles", swatch: "size-3 rounded-full border-2 border-accent border-b-transparent border-l-transparent" },
+  { id: "ideal", label: "Ideal position", swatch: "w-4 border-t-[3px] border-dashed border-fg" },
+  { id: "bar", label: "Bar path", swatch: "h-[3px] w-4 rounded-full bg-violet" },
+];
+
 function formatSeconds(s: number) {
   return s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
@@ -92,6 +101,8 @@ function FormCheck() {
   const [save, setSave] = useState<SaveState>({ kind: "unsaved" });
   const [time, setTime] = useState(0);
   const [selectedRep, setSelectedRep] = useState<number | null>(null);
+  // What's drawn over the video. Only the skeleton by default, so the picture stays readable.
+  const [layers, setLayers] = useState<Record<LayerId, boolean>>({ skeleton: true, angles: false, ideal: false, bar: false });
   const [seek, setSeek] = useState<{ t: number; key: number }>();
   const abortRef = useRef<AbortController | null>(null);
 
@@ -215,6 +226,7 @@ function FormCheck() {
         return;
       }
       setBar(path);
+      setLayers((prev) => ({ ...prev, bar: true })); // just asked for: show it
       setBarStage({ kind: "none" });
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") setBarStage({ kind: "none" });
@@ -492,10 +504,11 @@ function FormCheck() {
                 src={videoUrl}
                 frames={smoothed}
                 phases={analysis?.series.phase}
-                markers={markers}
-                bar={bar}
+                markers={layers.angles ? markers : undefined}
+                bar={layers.bar ? bar : null}
                 seek={seek}
-                ideal={ideal}
+                ideal={layers.ideal ? ideal : null}
+                showSkeleton={layers.skeleton}
                 onTime={setTime}
                 onPick={
                   pickingLifter
@@ -508,6 +521,22 @@ function FormCheck() {
                       : undefined
                 }
               />
+              <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <legend className="sr-only">Show on the video</legend>
+                <span className="text-xs font-semibold tracking-[0.8px] text-muted uppercase">Show</span>
+                {LAYERS.filter((l) => l.id !== "bar" || bar).map((l) => (
+                  <label key={l.id} className="flex cursor-pointer items-center gap-2 text-fg-2">
+                    <input
+                      type="checkbox"
+                      checked={layers[l.id]}
+                      onChange={(e) => setLayers((prev) => ({ ...prev, [l.id]: e.target.checked }))}
+                      className="size-4 accent-[#2dd4bf]"
+                    />
+                    <span aria-hidden="true" className={l.swatch} />
+                    {l.label}
+                  </label>
+                ))}
+              </fieldset>
               {picking ? (
                 <p className="text-sm text-amber">
                   {pickingLifter
@@ -576,7 +605,15 @@ function FormCheck() {
           </div>
 
           {report && (
-            <RepReport data={report} onSeek={onSeek} selected={selectedRep} onSelect={setSelectedRep} ideal={idealSummary} />
+            <RepReport
+              data={report}
+              onSeek={onSeek}
+              selected={selectedRep}
+              onSelect={setSelectedRep}
+              ideal={idealSummary}
+              idealShown={layers.ideal}
+              onShowIdeal={() => setLayers((prev) => ({ ...prev, ideal: true }))}
+            />
           )}
 
           {camera && <CameraPlacement review={camera} />}

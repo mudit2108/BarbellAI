@@ -43,9 +43,11 @@ interface Props {
   seek?: { t: number; key: number };
   /** The selected rep's ideal position, drawn as a dashed outline around its moment. */
   ideal?: IdealPose | null;
+  /** Draw the lifter's skeleton (default true). Angles, ideal and bar are hidden by leaving their props out. */
+  showSkeleton?: boolean;
 }
 
-export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPick, seek, ideal }: Props) {
+export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPick, seek, ideal, showSkeleton = true }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The latest callback, without restarting the draw loop when the parent re-renders.
@@ -97,7 +99,7 @@ export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPic
       const frame = frames[i];
       // Under the lifter's skeleton, so their own lines stay on top.
       if (ideal && Math.abs(mediaTime - ideal.t) <= IDEAL_WINDOW) drawIdeal(ctx, ideal, box);
-      drawSkeleton(ctx, frame.points, box, {
+      if (showSkeleton) drawSkeleton(ctx, frame.points, box, {
         color: frame.filled ? AMBER : TEAL,
         alpha: frame.filled ? 0.45 : 1,
       });
@@ -153,7 +155,7 @@ export function OverlayPlayer({ src, frames, phases, markers, bar, onTime, onPic
       video.removeEventListener("loadeddata", redraw);
       resize.disconnect();
     };
-  }, [frames, phases, markers, bar, ideal]);
+  }, [frames, phases, markers, bar, ideal, showSkeleton]);
 
   const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const video = videoRef.current;
