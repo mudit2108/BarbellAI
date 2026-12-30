@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { CameraReview } from "@/lib/formcheck/cameraReview";
 
 export type WeightUnit = "lb" | "kg";
 
@@ -99,4 +100,6 @@ export interface FormCheck {
     details: { label: string; value: string }[];
   }[];
   setDetails: { label: string; value: string }[];
+  /** How the camera was placed and what to change (missing on checks saved before this existed). */
+  camera?: CameraReview | null;
 }

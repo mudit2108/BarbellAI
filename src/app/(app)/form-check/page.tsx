@@ -7,10 +7,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraSetup } from "@/components/formcheck/CameraSetup";
+import { CameraPlacement } from "@/components/formcheck/CameraPlacement";
 import { FormPanel } from "@/components/formcheck/FormPanel";
 import { OverlayPlayer } from "@/components/formcheck/OverlayPlayer";
 import { RepReport, type ReportData } from "@/components/formcheck/RepReport";
-import { Button, Card, PageHeader, Segmented, ShieldIcon, Stat } from "@/components/ui";
+import { Button, Card, CheckIcon, PageHeader, PlusIcon, Segmented, ShieldIcon, Spinner, Stat } from "@/components/ui";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { getExercisesForUser } from "@/lib/firestore/exercises";
 import { saveFormCheck, toFormCheck, updateFormCheck } from "@/lib/firestore/formChecks";
@@ -22,6 +23,7 @@ import { liftById, liftForExercise } from "@/lib/formcheck/lifts";
 import type { BarPath } from "@/lib/formcheck/lifts/types";
 import type { PoseModel } from "@/lib/formcheck/poseMessages";
 import { setScore } from "@/lib/formcheck/scoring";
+import { reviewCamera } from "@/lib/formcheck/cameraReview";
 import { SETUP_PROFILES } from "@/lib/formcheck/setupCheck";
 import { smoothTrack } from "@/lib/formcheck/smoothing";
 import { overlap, selectLifter, type SubjectOptions } from "@/lib/formcheck/subject";
@@ -127,6 +129,24 @@ function FormCheck() {
     [analysis],
   );
   const stale = save.kind === "saved" && save.of !== analysis;
+  // Judged against what the clip was analysed as, like the scoring.
+  const analysedProfile = SETUP_PROFILES.find((p) => p.id === analysedAs) ?? profile;
+  const camera = useMemo(
+    () =>
+      track
+        ? reviewCamera({
+            frames: track.frames,
+            lifter: subject.map((s) => s.pose),
+            phase: analysis?.series.phase,
+            reps: analysis?.reps,
+            aspect,
+            fps: track.source.fps,
+            profile: analysedProfile,
+            heightCm: body?.heightCm,
+          })
+        : null,
+    [track, subject, analysis, aspect, analysedProfile, body],
+  );
 
   const trackedShare = subject.length ? subject.filter((f) => f.status === "ok").length / subject.length : 0;
   // Someone else in frame: two detections that aren't just the same person found twice.
@@ -134,7 +154,7 @@ function FormCheck() {
     ? track.frames.some((f) => f.poses.some((a, i) => f.poses.some((b, j) => j > i && overlap(a, b) < 0.2)))
     : false;
 
-  const run = async (clip: File | null = file) => {
+  const run = async (clip: File | null = file, useModel: PoseModel = model) => {
     if (!clip) return;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -146,7 +166,7 @@ function FormCheck() {
     setStage({ kind: "running", done: 0, total: 0, startedAt: performance.now(), secondsLeft: null });
     try {
       const result = await analyzeVideo(clip, {
-        model,
+        model: useModel,
         signal: controller.signal,
         onProgress: (done, total) => {
           const now = performance.now();
@@ -207,7 +227,8 @@ function FormCheck() {
         sessionId: linkedExercise ? sessionId : null,
         setEntryId: linkedExercise ? setEntryId : null,
       },
-      profile.view,
+      analysedProfile.view,
+      camera,
     );
     const previous = save.kind === "saved" ? save.id : null;
     setSave({ kind: "saving" });
@@ -237,6 +258,22 @@ function FormCheck() {
   const running = stage.kind === "running";
   const barBusy = barStage.kind === "tracking";
   const picking = pickingLifter || barStage.kind === "picking";
+  // The setup form only shows before a clip is analysed (and after a failure, to retry).
+  const showSetup = stage.kind === "idle" || stage.kind === "error";
+  const modelName = model === "heavy" ? "High accuracy" : "Standard accuracy";
+
+  const startNewCheck = () => {
+    abortRef.current?.abort();
+    setFile(null);
+    setStage({ kind: "idle" });
+    setTap(undefined);
+    setPickingLifter(false);
+    setBar(null);
+    setBarStage({ kind: "none" });
+    setSave({ kind: "unsaved" });
+    setTime(0);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
@@ -260,7 +297,7 @@ function FormCheck() {
             void run(clip);
           }}
         />
-      ) : (
+      ) : showSetup ? (
         <Card className="flex max-w-3xl flex-col gap-4">
           <Segmented
             label="Video source"
@@ -358,32 +395,79 @@ function FormCheck() {
                 Open camera
               </Button>
             ) : (
-              <Button onClick={() => run()} disabled={!file || running} pill>
-                {stage.kind === "done" ? "Analyse again" : "Analyse"}
-              </Button>
-            )}
-            {running && (
-              <Button variant="secondary" pill onClick={() => abortRef.current?.abort()}>
-                Cancel
+              <Button onClick={() => run()} disabled={!file} pill>
+                Analyse
               </Button>
             )}
           </div>
         </Card>
-      )}
-
-      {stage.kind === "running" && (
-        <section className="max-w-3xl space-y-2" aria-live="polite">
-          <div className="h-2 overflow-hidden rounded-full bg-surface-raised">
+      ) : stage.kind === "running" ? (
+        <Card className="flex max-w-3xl flex-col gap-3" aria-live="polite">
+          <div className="flex items-start gap-3">
+            <Spinner size={20} className="mt-0.5 text-accent-bright" />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[15px] font-semibold">
+                {stage.total ? "Analysing your set" : "Loading the pose model"}
+              </span>
+              <span className="truncate text-[13px] text-muted">
+                {file?.name ?? "Recorded clip"} · {profile.name} · {modelName}
+              </span>
+            </div>
+            <Button variant="secondary" size="sm" pill onClick={() => abortRef.current?.abort()}>
+              Cancel
+            </Button>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Analysis progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={stage.total ? Math.round((stage.done / stage.total) * 100) : 0}
+            className="h-2 overflow-hidden rounded-full bg-surface-raised"
+          >
             <div
               className="h-full bg-accent transition-[width]"
               style={{ width: `${stage.total ? (stage.done / stage.total) * 100 : 2}%` }}
             />
           </div>
-          <p className="text-sm text-muted">
-            {stage.total ? `Frame ${stage.done} of ${stage.total}` : "Loading the pose model…"}
-            {stage.secondsLeft !== null && ` · about ${formatSeconds(stage.secondsLeft)} left`}
+          <p className="flex justify-between gap-3 text-sm text-muted">
+            <span>
+              {stage.total ? `${Math.round((stage.done / stage.total) * 100)}% · frame ${stage.done} of ${stage.total}` : "Starting…"}
+            </span>
+            {stage.secondsLeft !== null && <span>about {formatSeconds(stage.secondsLeft)} left</span>}
           </p>
-        </section>
+          <p className="text-xs text-muted">Keep this tab open: the analysis runs on this device.</p>
+        </Card>
+      ) : (
+        <Card className="flex flex-wrap items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-bright">
+            <CheckIcon size={18} />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-[15px] font-semibold">Analysis complete</span>
+            <span className="truncate text-[13px] text-muted">
+              {file?.name ?? "Recorded clip"} · {liftName} · {modelName}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {model === "full" && file && (
+              <Button
+                variant="secondary"
+                size="sm"
+                pill
+                onClick={() => {
+                  setModel("heavy");
+                  void run(file, "heavy");
+                }}
+              >
+                Re-run at high accuracy
+              </Button>
+            )}
+            <Button size="sm" pill onClick={startNewCheck}>
+              <PlusIcon size={16} /> New check
+            </Button>
+          </div>
+        </Card>
       )}
 
       {stage.kind === "error" && (
@@ -474,6 +558,8 @@ function FormCheck() {
           </div>
 
           {report && <RepReport data={report} onSeek={onSeek} />}
+
+          {camera && <CameraPlacement review={camera} />}
 
           {analysis && user && (
             <Card className="flex flex-wrap items-center gap-3">

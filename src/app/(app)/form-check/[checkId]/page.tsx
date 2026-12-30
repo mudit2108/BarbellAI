@@ -3,6 +3,7 @@
 // A saved form check: the scores and checks, without the video (which was never uploaded).
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { CameraPlacement } from "@/components/formcheck/CameraPlacement";
 import { RepReport, type ReportData } from "@/components/formcheck/RepReport";
 import { Button, Card, PageHeader, Stat } from "@/components/ui";
 import { useAuth } from "@/lib/auth/AuthProvider";
@@ -83,6 +84,8 @@ export default function SavedFormCheckPage() {
       </div>
 
       <RepReport data={report} />
+
+      {check.camera && <CameraPlacement review={check.camera} />}
 
       <Card className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
         <span>The video stays on the phone it was filmed on: only these numbers were saved.</span>

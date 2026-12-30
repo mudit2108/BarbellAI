@@ -15,6 +15,7 @@ import {
 import { db } from "@/lib/firebase/client";
 import { formCheckConverter } from "@/lib/firebase/converters";
 import type { PoseTrackFile } from "@/lib/formcheck/analyze";
+import type { CameraReview } from "@/lib/formcheck/cameraReview";
 import { setScore, type LiftAnalysis } from "@/lib/formcheck/scoring";
 import type { FormCheck } from "@/lib/types";
 
@@ -32,6 +33,7 @@ export function toFormCheck(
   track: PoseTrackFile,
   link: { ownerId: string; exerciseId: string | null; liftId: string | null; sessionId: string | null; setEntryId: string | null },
   cameraView: "side" | "front",
+  camera: CameraReview | null = null,
 ): NewFormCheck {
   const usable = analysis.quality.usable;
   const peaks = analysis.reps.map((r) => r.peakSpeed).filter(Number.isFinite);
@@ -71,6 +73,7 @@ export function toFormCheck(
       details: r.details,
     })),
     setDetails: analysis.setDetails,
+    camera,
   };
 }
 
